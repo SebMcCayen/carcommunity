@@ -2311,7 +2311,10 @@
     "release017Build18Profile": "Profilen visar aktuell märkesprogress och personbästa.",
     "release017Build18Membership": "Medlemskapssidan visar när en schemalagd nedgradering träder i kraft.",
     "release017Build19Highlight": "Bygguppdatering för iOS",
-    "release017Build19SDK": "Appen är byggd med iOS 27 SDK och stöder fortfarande iOS 17 och senare."
+    "release017Build19SDK": "Appen är byggd med iOS 27 SDK och stöder fortfarande iOS 17 och senare.",
+    "release100Build20Highlight": "Bättre följning på kartan och enklare åtkomst till partner- och aviseringsinställningar.",
+    "release100Build20Map": "När du har flyttat kartan börjar den följa din position igen efter en kort paus.",
+    "release100Build20Settings": "I profilmenyn och inställningarna hittar du lättare partneralternativ, integritetsval och aviseringar."
   },
   "driver": {
     "feed": {

@@ -2161,6 +2161,9 @@
     <string name="whatsNew_release017Build18Membership">Medlemskapssidan visar när en schemalagd nedgradering träder i kraft.</string>
     <string name="whatsNew_release017Build19Highlight">Bygguppdatering för iOS</string>
     <string name="whatsNew_release017Build19SDK">Appen är byggd med iOS 27 SDK och stöder fortfarande iOS 17 och senare.</string>
+    <string name="whatsNew_release100Build20Highlight">Bättre följning på kartan och enklare åtkomst till partner- och aviseringsinställningar.</string>
+    <string name="whatsNew_release100Build20Map">När du har flyttat kartan börjar den följa din position igen efter en kort paus.</string>
+    <string name="whatsNew_release100Build20Settings">I profilmenyn och inställningarna hittar du lättare partneralternativ, integritetsval och aviseringar.</string>
     <string name="driver_feed_title">Driver-inlägg</string>
     <string name="driver_feed_source">Från Driver</string>
     <string name="driver_feed_loading">Hämtar inlägg…</string>
