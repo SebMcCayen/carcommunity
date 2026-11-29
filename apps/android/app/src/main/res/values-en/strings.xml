@@ -2161,6 +2161,9 @@
     <string name="whatsNew_release017Build18Membership">The membership screen shows when a scheduled downgrade takes effect.</string>
     <string name="whatsNew_release017Build19Highlight">iOS build update</string>
     <string name="whatsNew_release017Build19SDK">The app is built with the iOS 27 SDK and still supports iOS 17 and later.</string>
+    <string name="whatsNew_release100Build20Highlight">Improved map following and easier access to partner and notification settings.</string>
+    <string name="whatsNew_release100Build20Map">After you pan the map, it resumes following your location when the pause ends.</string>
+    <string name="whatsNew_release100Build20Settings">The profile menu and settings make it easier to find partner options, privacy controls and notification preferences.</string>
     <string name="driver_feed_title">Driver posts</string>
     <string name="driver_feed_source">From Driver</string>
     <string name="driver_feed_loading">Loading posts…</string>
