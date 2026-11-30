@@ -36,7 +36,7 @@ All Post fields shown below are returned by the current server:
 
 Comment has `id`, `authorUid`, `authorName`, `authorHandle`, `authorAvatarPath`,
 `text`, and `createdAtMillis` with the same types. `authorAvatarPath` is an
-additive, nullable field from canonical `users/{authorUid}.avatarPath`, validated
+nullable field from the same authoritative profile as the byline, validated
 as an author-owned `profileImages/{authorUid}/...` path of at most 500 characters.
 It is null when missing or malformed. Older servers may omit it; native clients
 keep their placeholder in that case. In feed, detail, and comments, native clients
@@ -84,9 +84,16 @@ uses the stricter active-only native read surface, without staff/author exceptio
 - `driverUsers/{uid}` must exist and have `onboardingComplete: true`. Its
   `status` must be `active` or absent (Driver completeProfile omits status).
   Unknown, suspended, deleted and deletionPending statuses fail closed.
-- The same canonical/Driver profile requirements apply to each returned author.
-  Canonical `users.displayName` and Driver `driverUsers.handle` supply identity;
-  stale `authorName`/`authorHandle` copies on content are not authoritative.
+- Member authors must meet the same canonical and Driver profile requirements as
+  viewers. Canonical `users.displayName` and Driver `driverUsers.handle` supply
+  identity. Byline fields stored on threads and replies are ignored.
+- For an app-owned author, `users/{uid}` must be absent and both
+  `driverUsers/{uid}` and `driverProfiles/{uid}` must have
+  `profileKind: "appOwned"` and `status: "active"`. The public Driver profile
+  supplies the byline and handle, and its UID must match `driver_app_{handle}`.
+  App-owned authors cannot use the feed as viewers. The same author identity
+  supports native content reporting and the existing user block action.
+  The publisher lives in [Driver PR #62](https://github.com/SebMcCayen/driver/pull/62).
 - Both directions of `driverUsers/{uid}/blockedUsers/{otherUid}` and
   `userBlocks/{uid}/blocked/{otherUid}` are checked for every distinct author.
   `blockVisibility/{uid}.hiddenUids` is also honored. Checking actual KCC edges
@@ -151,14 +158,15 @@ their parent is unavailable. Corrupt current-bucket counters fail closed.
 The charge transaction normally reads three documents (two guards, one rate
 record) and writes one, with at most three transaction attempts. The consistent
 page snapshot rereads two guards and one visibility document, scans at most 20
-content records, then reads at most six documents per distinct author (two
-profiles and four block edges), deduplicated within that request. List is at
-most 146 document reads including a single successful charge; detail at most
-153 (20 comments plus one parent and up to 21 authors). Charge retries add at
+content records, then reads at most six documents per distinct member author (two
+profiles and four block edges), deduplicated within that request. An app-owned
+author adds one public Driver profile read. List is at most 166 document reads
+including a single successful charge, and detail at most 174 (20 comments plus
+one parent and up to 21 authors). Charge retries add at
 most six reads and two writes; there is no page-scan retry/refill loop. Repeated
 authors and hidden/inactive content cost less. This trades bounded server joins
 for complete two-way block enforcement; it does not promise one Firestore read
-per post. At the extreme 120-page cap, one viewer can cause about 18,360 document
+per post. At the extreme 120-page cap, one viewer can cause about 20,880 document
 reads/hour; expected 20–30-user usage should be assessed before deployment against
 the existing SEK 500/month budget. No additional paid service, worker, endpoint,
 scheduled cleanup or persistent content cache is introduced.

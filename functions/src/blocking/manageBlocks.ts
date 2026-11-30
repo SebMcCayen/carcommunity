@@ -21,6 +21,7 @@
 import { HttpsError } from 'firebase-functions/v2/https';
 import { onCall } from '../access/callable';
 import { Timestamp } from 'firebase-admin/firestore';
+import { readAppOwnedDriverAuthor } from '../driverFeed/app-owned-author';
 import { db } from '../firebase';
 import { requireActiveActor } from '../shared/memberActor';
 import { toUserAccessState } from '../shared/access';
@@ -69,19 +70,24 @@ export const block = onCall(CALLABLE_OPTS, async (request): Promise<BlockUserRes
     throw new HttpsError('invalid-argument', SELF_BLOCK_MESSAGE);
   }
 
-  const targetSnap = await db.collection('users').doc(targetUserId).get();
-  if (!targetSnap.exists || toUserAccessState(targetSnap.data()).deleted) {
-    // not-found (never permission-denied) so callers cannot probe deletion.
-    throw new HttpsError('not-found', 'User not found.');
-  }
-  const displayName = (targetSnap.data()?.displayName as string | null | undefined) ?? null;
-
   const ref = blockedRef(actor.uid, targetUserId);
   // Single timestamp so a new block's persisted createdAt and the returned
   // blockedAt are identical (no client/server clock drift between them).
   const now = new Date();
   const summary = await db.runTransaction(async (tx) => {
-    const existing = await tx.get(ref);
+    const [targetSnap, existing] = await Promise.all([
+      tx.get(db.collection('users').doc(targetUserId)),
+      tx.get(ref),
+    ]);
+    const target = targetSnap.data();
+    const appOwned = targetSnap.exists
+      ? null
+      : await readAppOwnedDriverAuthor(tx, db, targetUserId);
+    if ((!target || toUserAccessState(target).deleted) && !appOwned) {
+      // Keep missing and deleted targets indistinguishable.
+      throw new HttpsError('not-found', 'User not found.');
+    }
+    const displayName = appOwned?.displayName ?? (target?.displayName as string | undefined) ?? null;
     if (existing.exists) {
       // Idempotent: keep the original createdAt; refresh the denormalized name.
       const data = existing.data() ?? {};

@@ -9,6 +9,7 @@ import {
 } from 'firebase-admin/firestore';
 import { HttpsError, type CallableRequest } from 'firebase-functions/v2/https';
 import { toHiddenUidSet } from '../blocking/block-visibility';
+import { readAppOwnedDriverAuthor } from './app-owned-author';
 import {
   deny,
   detailSchema,
@@ -103,14 +104,19 @@ export class DriverFeedReader {
           const [canonical, driver, ...blocks] = await tx.getAll(
             ...paths.map((path) => this.db.doc(path)),
           );
-          if (
-            profileFailure(canonical!.data(), driver!.data()) ||
-            blocks.some((block) => block.exists)
-          ) {
-            return null;
-          }
-          const name: unknown = canonical!.data()?.displayName;
-          const handle: unknown = driver!.data()?.handle;
+          if (blocks.some((block) => block.exists)) return null;
+          const member = canonical!.data();
+          const account = driver!.data();
+          // Regular bylines use canonical member data. App-owned bylines use
+          // Driver's publisher-controlled profile and never enter the viewer guard.
+          const appOwned = !canonical!.exists && account?.profileKind === 'appOwned'
+            ? await readAppOwnedDriverAuthor(tx, this.db, other, account)
+            : null;
+          if (!appOwned && profileFailure(member, account)) return null;
+
+          const name: unknown = appOwned?.displayName ?? member?.displayName;
+          const handle: unknown = appOwned?.handle ?? account?.handle;
+          const path: unknown = appOwned?.avatarPath ?? member?.avatarPath;
           if (
             typeof name !== 'string' ||
             !name.trim() ||
@@ -119,9 +125,6 @@ export class DriverFeedReader {
             !/^[a-z0-9_]{3,24}$/.test(handle)
           )
             return null;
-          // Use the same canonical profile as Community chat, never stale
-          // identity copies on Driver content or Driver's private profile.
-          const path: unknown = canonical!.data()?.avatarPath;
           const prefix = `profileImages/${other}/`;
           const avatarPath = typeof path === 'string' && path.length <= 500 &&
             path.startsWith(prefix) && path.length > prefix.length ? path : null;
@@ -227,14 +230,16 @@ export class DriverFeedReader {
           data.text.length > 1200
         )
           deny('thread-unavailable');
-        const author = await tx.get(this.db.doc(`users/${data.authorUid as string}`));
-        if (!author.exists || author.data()?.deleted === true) deny('thread-unavailable');
+        const authorUserId = data.authorUid as string;
+        const author = await tx.get(this.db.doc(`users/${authorUserId}`));
+        const profile = author.exists
+          ? author.data()
+          : await readAppOwnedDriverAuthor(tx, this.db, authorUserId);
+        if (!profile || ('deleted' in profile && profile.deleted === true)) deny('thread-unavailable');
         return {
-          authorUserId: data.authorUid as string,
+          authorUserId,
           authorDisplayName:
-            typeof author.data()?.displayName === 'string'
-              ? (author.data()!.displayName as string).slice(0, 120)
-              : null,
+            typeof profile.displayName === 'string' ? profile.displayName.slice(0, 120) : null,
           text: data.text,
           createdAt: data.createdAt instanceof Timestamp ? data.createdAt : null,
         };

@@ -102,6 +102,82 @@ describe('driverFeed-list/detail callable emulator', () => {
     });
     expect((await db.doc(ratePath).get()).data()?.count).toBe(1);
   });
+  it('shows app-owned bylines in the feed and replies and keeps report and block actions available', async () => {
+    const authorRows = [
+      ['majaiv70', 'Maja Lind'],
+      ['johanmedsladd', 'Johan Ek'],
+      ['linneamednian', 'Linnea Berg'],
+    ] as const;
+    const batch = db.batch();
+    const appThreads = authorRows.map(([handle, displayName], index) => {
+      const authorUid = `driver_app_${handle}`;
+      const identity = { displayName, handle, profileKind: 'appOwned', status: 'active' };
+      batch.create(db.doc(`driverProfiles/${authorUid}`), identity);
+      batch.create(db.doc(`driverUsers/${authorUid}`), identity);
+      const ref = db.doc(`driverThreads/${prefix}_app_${index}`);
+      batch.create(ref, { ...content, authorUid, visibility: 'public' });
+      batch.set(thread.collection('replies').doc(`comment_00${index + 1}`), { ...content, authorUid });
+      return ref;
+    });
+    await batch.commit();
+    const maja = 'driver_app_majaiv70';
+    const blockRef = db.doc(`userBlocks/${uid}/blocked/${maja}`);
+    const reportsQuery = db.collection('moderationReports').where('reportedBy', '==', uid);
+    try {
+      const list = await call<ListResponse>('driverFeed-list', { limit: 20 });
+      for (const [handle, name] of authorRows) {
+        expect(list.posts.find((post) => post.authorUid === `driver_app_${handle}`))
+          .toMatchObject({ authorName: name, authorHandle: handle, authorAvatarPath: null });
+      }
+      const detail = await call<DetailResponse>('driverFeed-detail', { threadId });
+      expect(detail.comments.slice(0, 3).map((comment) => comment.authorName))
+        .toEqual(authorRows.map(([, name]) => name));
+
+      await call('blocking-block', { targetUserId: maja });
+      const block = await blockRef.get();
+      expect(block.get('displayName')).toBe('Maja Lind');
+      const blockedPage = await call<DetailResponse>('driverFeed-detail', { threadId });
+      expect(blockedPage.comments.some((comment) => comment.authorUid === maja)).toBe(false);
+      await expect(call('driverFeed-detail', { threadId: appThreads[0]!.id }))
+        .rejects.toMatchObject({ code: 'functions/not-found' });
+
+      const report = { threadId, expectedUid: uid, reason: 'other' };
+      await call('moderation-reportPublicContent', {
+        ...report, surface: 'driver_comment', commentId: 'comment_001',
+      });
+      await call('moderation-reportPublicContent', {
+        ...report, surface: 'driver_post', threadId: appThreads[0]!.id,
+      });
+      const reports = await reportsQuery.get();
+      const names = reports.docs.filter((doc) => doc.get('snapshot.authorUserId') === maja)
+        .map((doc) => doc.get('snapshot.authorDisplayName'));
+      expect(names).toEqual(['Maja Lind', 'Maja Lind']);
+
+      // Wait for both stages of the asynchronous visibility mirror.
+      const hiddenAuthors = async () => {
+        const mirror = await db.doc(`blockVisibility/${uid}`).get();
+        return mirror.get('hiddenUids') ?? [];
+      };
+      await expect.poll(hiddenAuthors, { timeout: 15_000 }).toContain(maja);
+      expect(await call('blocking-unblock', { targetUserId: maja })).toEqual({ unblocked: true });
+      await expect.poll(hiddenAuthors, { timeout: 15_000 }).not.toContain(maja);
+      const unblocked = await call<DetailResponse>('driverFeed-detail', { threadId: appThreads[0]!.id });
+      expect(unblocked.post.authorName).toBe('Maja Lind');
+    } finally {
+      const cleanup = db.batch();
+      for (const [index, [handle]] of authorRows.entries()) {
+        cleanup.delete(appThreads[index]!);
+        cleanup.delete(thread.collection('replies').doc(`comment_00${index + 1}`));
+        cleanup.delete(db.doc(`driverProfiles/driver_app_${handle}`));
+        cleanup.delete(db.doc(`driverUsers/driver_app_${handle}`));
+      }
+      cleanup.delete(blockRef);
+      for (const doc of (await reportsQuery.get()).docs) {
+        if (doc.get('snapshot.authorUserId') === maja) cleanup.delete(doc.ref);
+      }
+      await cleanup.commit();
+    }
+  });
   it('paginates actual Firestore replies with equal timestamps by ascending ID', async () => {
     const first = await call<DetailResponse>('driverFeed-detail', { threadId, limit: 1 });
     expect(first.comments.map((c) => c.id)).toEqual(['reply_00001']);

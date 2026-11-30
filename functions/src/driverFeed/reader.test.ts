@@ -176,6 +176,55 @@ describe('Driver read bridge guards and payload', () => {
   });
 });
 
+describe('app-owned Driver authors', () => {
+  const handle = 'majaiv70';
+  const uid = `driver_app_${handle}`;
+  function appOwned() {
+    const { store, reader } = setup();
+    store.docs.set(`driverThreads/${THREAD}`, content(uid));
+    store.docs.set(`driverUsers/${uid}`, { profileKind: 'appOwned', status: 'active' });
+    store.docs.set(`driverProfiles/${uid}`, {
+      profileKind: 'appOwned', status: 'active', displayName: 'Maja Lind', handle,
+    });
+    return { store, reader };
+  }
+  it.each([
+    ['driverUsers', { profileKind: 'appOwned' }],
+    ['driverUsers', { status: 'active' }],
+    ['driverUsers', { profileKind: 'appOwned', status: 'suspended' }],
+    ['driverProfiles', { profileKind: 'appOwned', status: 'suspended' }],
+    ['driverProfiles', { displayName: 'Maja Lind', handle, status: 'active' }],
+    ['driverProfiles', { profileKind: 'appOwned', status: 'active', displayName: 'Maja Lind', handle: 'other' }],
+    ['users', { ...profile }],
+  ] as const)('rejects inconsistent %s records for app-owned authors (%j)', async (collection, fields) => {
+    const { store, reader } = appOwned();
+    store.docs.set(`${collection}/${uid}`, fields);
+    expect((await reader.list(request())).posts).toEqual([]);
+    await expect(reader.detail(request({ threadId: THREAD }))).rejects.toMatchObject({ code: 'not-found' });
+  });
+  it('does not authorize an app-owned identity as a viewer even with onboarding fields', async () => {
+    const { store, reader } = appOwned();
+    store.docs.set(`users/${uid}`, profile);
+    store.docs.set(`driverUsers/${uid}`, { ...driver, profileKind: 'appOwned', status: 'active' });
+    const data = {};
+    await expect(reader.list({ data, auth: { uid, token: {} } as CallableRequest['auth'] }))
+      .rejects.toMatchObject({ details: { reason: 'account-restricted' } });
+    expect(store.writes).toEqual([]);
+  });
+  it('suppresses an app-owned comment once its author is blocked or suspended', async () => {
+    const { store, reader } = appOwned();
+    store.docs.set(`driverThreads/${THREAD}`, content(AUTHOR));
+    store.docs.set(`driverThreads/${THREAD}/replies/reply_00001`, content(uid));
+    const input = request({ threadId: THREAD });
+    expect((await reader.detail(input)).comments.map((comment) => comment.authorName)).toEqual(['Maja Lind']);
+    store.docs.set(`driverUsers/${uid}/blockedUsers/${VIEWER}`, {});
+    expect((await reader.detail(input)).comments).toEqual([]);
+    store.docs.delete(`driverUsers/${uid}/blockedUsers/${VIEWER}`);
+    store.docs.get(`driverUsers/${uid}`)!.status = 'suspended';
+    expect((await reader.detail(input)).comments).toEqual([]);
+  });
+});
+
 describe('Driver and canonical KCC block enforcement', () => {
   const edges = [
     `driverUsers/${VIEWER}/blockedUsers/${AUTHOR}`,

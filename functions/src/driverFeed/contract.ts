@@ -57,7 +57,7 @@ export function profileFailure(
   canonical: Record<string, unknown> | undefined,
   driver: Record<string, unknown> | undefined,
 ): Reason | null {
-  if (canonical?.suspended === true || canonical?.deleted === true ||
+  if (driver?.profileKind === 'appOwned' || canonical?.suspended === true || canonical?.deleted === true ||
       (driver?.status !== undefined && driver.status !== 'active')) return 'account-restricted';
   if (!canonical || !(canonical.onboardingCompletedAt instanceof Timestamp)) {
     return 'canonical-onboarding-required';
