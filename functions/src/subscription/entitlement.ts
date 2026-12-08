@@ -61,7 +61,7 @@ export async function applyEntitlement(
   let revokeSession = false;
   let revocationPending = false;
   if (!active) {
-    const [user, lifecycle] = await db.getAll(userRef, lifecycleRef);
+    const [user, lifecycle] = await Promise.all([userRef.get(), lifecycleRef.get()]);
     const hadMemberFlag = user.get('activeMember') === true;
     const hadMemberClaim = targetUser.customClaims?.activeMember === true;
     revocationPending = lifecycle.get('subscriptionTokenRevocationPending') === true;
