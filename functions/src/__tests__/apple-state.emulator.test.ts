@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { connectAuthEmulator, getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import { initializeTestEnvironment, assertFails } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { adminAuth, db } from '../firebase';
@@ -48,6 +50,33 @@ async function current() {
   return (await db.collection('subscriptions').doc(uid).get()).data();
 }
 
+async function signInToTestSession() {
+  const email = `${uid}@example.com`;
+  const password = 'firebase-emulator-password';
+  await adminAuth.updateUser(uid, { email, password });
+  const app = initializeApp({ projectId: 'demo-test', apiKey: 'demo-api-key' }, uid);
+  const auth = getAuth(app);
+  connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`, {
+    disableWarnings: true,
+  });
+  try {
+    const { user } = await signInWithEmailAndPassword(auth, email, password);
+    const token = await user.getIdTokenResult();
+    // Firebase compares whole seconds. A revocation in the sign-in second
+    // would otherwise leave this session valid in both implementations.
+    await vi.waitFor(
+      () => expect(Date.now()).toBeGreaterThanOrEqual(Date.parse(token.authTime) + 1000),
+      {
+        timeout: 2000,
+      },
+    );
+    return { app, user, token: token.token };
+  } catch (error) {
+    await deleteApp(app);
+    throw error;
+  }
+}
+
 beforeEach(async () => {
   uid = `apple-state-${randomUUID()}`;
   chain = randomUUID();
@@ -57,7 +86,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await Promise.all([
     adminAuth.deleteUser(uid),
-    ...['users', 'subscriptions', 'subscriptionPurchaseVerifications'].map((c) =>
+    ...['users', 'subscriptions', 'subscriptionPurchaseVerifications', 'userLifecycle'].map((c) =>
       db.collection(c).doc(uid).delete(),
     ),
     ...['subscriptionPurchaseTokens', 'subscriptionAppleEvents'].flatMap((c) =>
@@ -73,6 +102,79 @@ afterEach(async () => {
 });
 
 describe('Apple lifecycle writes across Firestore and Auth', () => {
+  it('lets a signed-in user refresh their token after rechecking an already expired purchase', async () => {
+    const expired = appleTransactionState(
+      transaction({ expiresDate: NOW.getTime() - 1 }),
+      appleAppAccountTokenForUid(uid),
+      NOW,
+    );
+    await applyAppleSubscriptionState(uid, expired, NOW);
+    const { app, user, token } = await signInToTestSession();
+    try {
+      const { tokensValidAfterTime } = await adminAuth.getUser(uid);
+      await applyAppleSubscriptionState(uid, expired, NOW);
+
+      await expect(adminAuth.getUser(uid)).resolves.toMatchObject({ tokensValidAfterTime });
+      await expect(adminAuth.verifyIdToken(token, true)).resolves.toMatchObject({ uid });
+      const refreshed = await user.getIdTokenResult(true);
+      expect(refreshed.claims.activeMember).toBeUndefined();
+      expect(await current()).toMatchObject({ entitlement: 'none', status: 'expired' });
+    } finally {
+      await deleteApp(app);
+    }
+  });
+
+  it('revokes an existing paid session when the Apple purchase actually expires', async () => {
+    const original = transaction();
+    const accountToken = appleAppAccountTokenForUid(uid);
+    await applyAppleSubscriptionState(uid, appleTransactionState(original, accountToken, NOW), NOW);
+    const { app, token } = await signInToTestSession();
+    try {
+      await expect(adminAuth.verifyIdToken(token, true)).resolves.toMatchObject({
+        uid,
+        activeMember: true,
+      });
+      const afterExpiry = new Date(Number(original.expiresDate) + 1);
+      await applyAppleSubscriptionState(
+        uid,
+        appleTransactionState(original, accountToken, afterExpiry),
+        afterExpiry,
+      );
+
+      await expect(adminAuth.verifyIdToken(token, true)).rejects.toMatchObject({
+        code: 'auth/id-token-revoked',
+      });
+      expect((await adminAuth.getUser(uid)).customClaims?.activeMember).toBeUndefined();
+      expect((await db.collection('users').doc(uid).get()).get('activeMember')).toBe(false);
+      expect(await current()).toMatchObject({ entitlement: 'none', status: 'expired' });
+    } finally {
+      await deleteApp(app);
+    }
+  });
+
+  it('retries token revocation if only the Auth claim was active and the first attempt failed', async () => {
+    await adminAuth.setCustomUserClaims(uid, { activeMember: true });
+    const expired = appleTransactionState(
+      transaction({ expiresDate: NOW.getTime() - 1 }),
+      appleAppAccountTokenForUid(uid),
+      NOW,
+    );
+    const revoke = vi
+      .spyOn(adminAuth, 'revokeRefreshTokens')
+      .mockRejectedValueOnce(new Error('local transient Auth failure'));
+    try {
+      await expect(applyAppleSubscriptionState(uid, expired, NOW)).rejects.toThrow(
+        'local transient',
+      );
+      expect((await adminAuth.getUser(uid)).customClaims?.activeMember).toBeUndefined();
+      await applyAppleSubscriptionState(uid, expired, NOW);
+      await applyAppleSubscriptionState(uid, expired, NOW);
+      expect(revoke).toHaveBeenCalledTimes(2);
+    } finally {
+      revoke.mockRestore();
+    }
+  });
+
   it('keeps a sweep out of an in-flight purchase verification lease', async () => {
     await applyAppleSubscriptionState(
       uid,
