@@ -10,8 +10,9 @@
  *
  * Fail-safe ordering via applyPrivilegeChange (Phase 8): granting
  * entitlement INCREASES privilege → records commit before the claim;
- * revoking DECREASES it → the claim is cleared (and refresh tokens
- * revoked) before the records. A partial failure never leaves someone
+ * revoking DECREASES it → the claim is cleared and refresh tokens are
+ * revoked before the records. Rechecks of already-inactive accounts keep
+ * their sessions. A partial failure never leaves someone
  * with more access than their records say.
  */
 
@@ -55,6 +56,25 @@ export async function applyEntitlement(
   }
   const active = grantsLegacyActiveMember(input);
   const targetUser = await adminAuth.getUser(input.userId);
+  const userRef = db.collection('users').doc(input.userId);
+  const lifecycleRef = db.collection('userLifecycle').doc(input.userId);
+  let revokeSession = false;
+  let revocationPending = false;
+  if (!active) {
+    const [user, lifecycle] = await Promise.all([userRef.get(), lifecycleRef.get()]);
+    const hadMemberFlag = user.get('activeMember') === true;
+    const hadMemberClaim = targetUser.customClaims?.activeMember === true;
+    revocationPending = lifecycle.get('subscriptionTokenRevocationPending') === true;
+    revokeSession = hadMemberFlag || hadMemberClaim || revocationPending;
+
+    // The member flag remains set until the records commit. If only the claim
+    // grants access, record the downgrade before clearing it so a failed Auth
+    // revocation can still be retried after the claim is gone.
+    if (hadMemberClaim && !hadMemberFlag && !revocationPending) {
+      await lifecycleRef.set({ subscriptionTokenRevocationPending: true }, { merge: true });
+      revocationPending = true;
+    }
+  }
 
   await applyPrivilegeChange({
     decreasesPrivilege: !active,
@@ -63,7 +83,7 @@ export async function applyEntitlement(
         input.userId,
         computeUpdatedClaims(targetUser.customClaims, { activeMember: active }),
       );
-      if (!active) {
+      if (revokeSession) {
         await adminAuth.revokeRefreshTokens(input.userId);
       }
     },
@@ -75,7 +95,7 @@ export async function applyEntitlement(
         ...(ring.refreshAt ? { mapRingRefreshAt: ring.refreshAt } : {}),
       });
       batch.set(
-        db.collection('users').doc(input.userId),
+        userRef,
         {
           activeMember: active,
           supporterBadgeEligible: supporterBadgeEligible(input, new Date()),
@@ -84,6 +104,13 @@ export async function applyEntitlement(
         },
         { merge: true },
       );
+      if (revocationPending) {
+        batch.set(
+          lifecycleRef,
+          { subscriptionTokenRevocationPending: FieldValue.delete() },
+          { merge: true },
+        );
+      }
       if (options.auditEvent) {
         batch.set(db.collection('adminAuditEvents').doc(), options.auditEvent);
       }
