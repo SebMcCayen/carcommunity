@@ -906,10 +906,10 @@ internal fun ChannelMessageList(
         }
     }
 
-    Box(modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(KccSpacing.s2),
     ) {
         if (canLoadOlder || isLoadingOlder) {
