@@ -101,6 +101,11 @@ struct ChannelChatScreen: View {
             loadingState
         } else if coordinator.messages.isEmpty {
             emptyState
+                .overlay(alignment: .bottom) {
+                    if readingActive {
+                        LevelCelebrationSlot().padding(.bottom, KccSpacing.s2)
+                    }
+                }
         } else {
             messageList(coordinator)
         }
@@ -354,6 +359,8 @@ struct MessageRow: View {
     var collapsedLines: Int?
     let coordinator: ChannelChatCoordinator?
     let onViewProfile: ((String, String?) -> Void)?
+    @Environment(\.chatReadingActive) private var readingActive
+    @State private var identity: PublicLevelIdentity?
 
     init(
         message: ChannelMessage,
@@ -385,8 +392,22 @@ struct MessageRow: View {
             .padding(.vertical, KccSpacing.s2)
             .frame(maxWidth: .infinity)
         } else {
-            ordinaryMessage
+            ordinaryMessage.task(id: identityUid) {
+                identity = nil
+                guard let uid = identityUid, let repository = FirebaseUserProfileRepository.createIfAvailable() else { return }
+                for await update in repository.profileUpdates(uid: uid) {
+                    guard !Task.isCancelled else { return }
+                    if case .loaded(let profile) = update { identity = profile?.levelIdentity }
+                    else { identity = nil }
+                }
+            }
         }
+    }
+
+    private var identityUid: String? {
+        guard readingActive, showSender, coordinator?.currentUserId != nil,
+              !message.senderUid.isEmpty, !message.senderUid.contains("/") else { return nil }
+        return message.senderUid
     }
 
     private var ordinaryMessage: some View {
@@ -399,11 +420,7 @@ struct MessageRow: View {
                 }
             }
             VStack(alignment: isOwn ? .trailing : .leading, spacing: KccSpacing.s1) {
-                if !isOwn && showSender {
-                    senderNameView
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(KccChatColors.readingAccent)
-                }
+                if showSender { senderHeader }
                 if let reply = message.replyTo {
                     Text(reply.textPreview)
                         .font(.footnote)
@@ -418,13 +435,35 @@ struct MessageRow: View {
                     .background(isOwn ? KccPalette.crownGold : KccTheme.surface)
                     .foregroundStyle(isOwn ? KccTheme.onGold : KccTheme.text)
                     .clipShape(RoundedRectangle(cornerRadius: KccRadius.md))
-                if let timestamp = message.createdAt {
+                if !showSender, let timestamp = message.createdAt {
                     Text(timestamp, style: .time).font(.caption).foregroundStyle(KccTheme.secondary)
                 }
                 statusLine
             }
         }
         .frame(maxWidth: .infinity, alignment: isOwn ? .trailing : .leading)
+    }
+
+    private var senderHeader: some View {
+        VStack(alignment: isOwn ? .trailing : .leading, spacing: 2) {
+            SocialFlow {
+                senderNameView
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(KccChatColors.readingAccent)
+                if let identity, let membership = identity.membership, identity.showsMembership {
+                    MembershipEmblemView(membership: membership)
+                }
+                if let level = identity?.level {
+                    LevelNumber(level: level).font(.caption2).foregroundStyle(KccTheme.secondary)
+                }
+                if let date = message.createdAt {
+                    Text(date, style: .time).font(.caption2).foregroundStyle(KccTheme.secondary)
+                }
+            }
+            if let club = identity?.club {
+                LevelClubLine(club: club, compact: true)
+            }
+        }
     }
 
     private var senderName: String {
@@ -441,6 +480,7 @@ struct MessageRow: View {
     @ViewBuilder
     private var senderAvatar: some View {
         let avatar = ChannelSenderAvatar(avatarPath: message.senderAvatarPath, coordinator: coordinator)
+            .modifier(RoyalRacingAvatarFrame(level: identity?.level, compact: true))
             .frame(width: 44, height: 44, alignment: .topLeading)
         if let openProfile {
             Button(action: openProfile) {

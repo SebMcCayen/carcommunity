@@ -141,15 +141,16 @@ class FirebaseMemberProfileRepository private constructor(
 
 private fun DocumentSnapshot.toMemberProfile(): MemberProfile? {
     if (!exists()) return null
+    val cosmetics = MemberAvatarBadges.fromFields(data)
     return MemberProfile(
         uid = id,
         displayName = getString("displayName"),
         bio = getString("bio"),
         avatarPath = getString("avatarPath"),
-        clubBadge = com.kungsbackacarcommunity.app.profile.ClubBadge.fromField(get("clubBadge")),
-        supporterBadge = com.kungsbackacarcommunity.app.profile.SupporterBadge.fromFields(
-            get("supporterBadgeEligible"), get("showSupporterBadge"),
-        ),
+        clubBadge = cosmetics.clubBadge,
+        supporterBadge = cosmetics.supporterBadge,
+        level = cosmetics.level,
+        plusBadge = cosmetics.plusBadge,
         // Stored verbatim; SocialLinks re-validates every handle at RENDER time
         // (SocialLinks.links), so a document written before the social rules
         // were deployed still cannot produce a link this app did not build.

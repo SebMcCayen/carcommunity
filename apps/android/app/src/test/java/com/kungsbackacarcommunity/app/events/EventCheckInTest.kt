@@ -66,24 +66,21 @@ class EventCheckInTest {
     }
 
     @Test
-    fun `canCheckIn requires member, a checkinable status, a pin and an open window`() {
+    fun `canCheckIn requires a checkinable status, a pin and an open window`() {
         val nowInside = start
-        assertTrue(EventCheckIn.canCheckIn(true, event(), nowInside))
+        assertTrue(EventCheckIn.canCheckIn(event(), nowInside))
         // COMPLETED is still checkinable in-window — the server accepts it too, so
         // a member on-site when the event auto-completes can still prove attendance.
-        assertTrue(EventCheckIn.canCheckIn(true, event(status = EventStatus.COMPLETED), nowInside))
-        // Not a member.
-        assertFalse(EventCheckIn.canCheckIn(false, event(), nowInside))
+        assertTrue(EventCheckIn.canCheckIn(event(status = EventStatus.COMPLETED), nowInside))
         // Cancelled/draft are never checkinable.
-        assertFalse(EventCheckIn.canCheckIn(true, event(status = EventStatus.CANCELLED), nowInside))
-        assertFalse(EventCheckIn.canCheckIn(true, event(status = EventStatus.DRAFT), nowInside))
+        assertFalse(EventCheckIn.canCheckIn(event(status = EventStatus.CANCELLED), nowInside))
+        assertFalse(EventCheckIn.canCheckIn(event(status = EventStatus.DRAFT), nowInside))
         // No pin.
-        assertFalse(EventCheckIn.canCheckIn(true, event(latitude = null, longitude = null), nowInside))
+        assertFalse(EventCheckIn.canCheckIn(event(latitude = null, longitude = null), nowInside))
         // Window closed (even for a completed event).
-        assertFalse(EventCheckIn.canCheckIn(true, event(), start + 10 * 60 * 60_000L))
+        assertFalse(EventCheckIn.canCheckIn(event(), start + 10 * 60 * 60_000L))
         assertFalse(
             EventCheckIn.canCheckIn(
-                true,
                 event(status = EventStatus.COMPLETED),
                 start + 10 * 60 * 60_000L,
             ),

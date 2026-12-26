@@ -12,8 +12,7 @@ final class MemberStatsDesignTests: XCTestCase {
         let profile = MemberProfile(uid: "synthetic", displayName: longName,
             bio: "En längre presentation som ska visas i sin helhet även med stor text.", avatarPath: nil,
             facebook: nil, instagram: nil, youtube: nil, createdAt: date)
-        assertWrapping(MemberProfileHeader(profile: profile, pointsBalance: Int64.max, avatarURL: nil))
-        assertWrapping(MemberProfileHeader(profile: profile, pointsBalance: 0, avatarURL: nil))
+        assertWrapping(MemberProfileHeader(profile: profile, avatarURL: nil))
         let vehicle = Vehicle(id: "synthetic", make: "En tillverkare", model: "med ett långt modellnamn",
             makeId: nil, modelId: nil, modelYear: 2026, powertrain: .electric, engineDescription: nil,
             modifications: nil, registrationPlate: "TEST123", imagePath: nil, photoPaths: [], isMainCar: true)

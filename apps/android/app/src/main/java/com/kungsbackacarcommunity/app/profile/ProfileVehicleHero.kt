@@ -17,7 +17,7 @@ internal const val PROFILE_VEHICLE_HERO_TAG = "profile_vehicle_hero"
 
 /** Real permitted vehicle cover only. Uses the existing cached Storage/Coil adapter and fallback. */
 @Composable
-internal fun ProfileVehicleHero(coverImagePath: String?, avatar: @Composable () -> Unit) {
+internal fun ProfileVehicleHero(coverImagePath: String?, celebrate: Boolean = false, avatar: @Composable () -> Unit) {
     if (coverImagePath.isNullOrBlank()) {
         avatar()
         return
@@ -30,5 +30,10 @@ internal fun ProfileVehicleHero(coverImagePath: String?, avatar: @Composable () 
             modifier = Modifier.clearAndSetSemantics {},
         )
         Box(Modifier.align(Alignment.BottomStart).padding(KccSpacing.s3)) { avatar() }
+        if (celebrate) {
+            com.kungsbackacarcommunity.app.levels.LevelCelebration(
+                Modifier.align(Alignment.TopEnd).padding(KccSpacing.s3),
+            )
+        }
     }
 }

@@ -60,6 +60,8 @@ data class UserProfile(
     val clubBadge: ClubBadge? = null,
     /** Public server entitlement + owner-only map cosmetic preference. */
     val membershipMapRing: MembershipMapRing = MembershipMapRing(),
+    val level: Int? = null,
+    val plusBadge: SupporterBadge = SupporterBadge(),
 )
 
 /** Observed state of the profile document. */

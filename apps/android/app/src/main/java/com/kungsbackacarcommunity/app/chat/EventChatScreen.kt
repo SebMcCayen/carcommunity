@@ -72,6 +72,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.kungsbackacarcommunity.app.R
+import com.kungsbackacarcommunity.app.levels.ChatClubLine
+import com.kungsbackacarcommunity.app.levels.ChatMemberLevel
+import com.kungsbackacarcommunity.app.levels.LevelAvatarFrame
+import com.kungsbackacarcommunity.app.levels.rememberSenderBadges
 import com.kungsbackacarcommunity.app.blocking.BlockActionStatus
 import com.kungsbackacarcommunity.app.design.ChatComposerKeyboardOptions
 import com.kungsbackacarcommunity.app.design.ChatQuickEmojiRow
@@ -556,15 +560,16 @@ private fun MessageRow(
     var revealed by rememberSaveable(message.id) { mutableStateOf(false) }
     val contentColor = if (isOwn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val accentColor = if (isOwn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.chatAccentTextColor()
+    val badges = rememberSenderBadges(message.authorUserId)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
+        LevelAvatarFrame(badges?.level, compact = true) { Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.padding(top = 4.dp).size(40.dp),
+            modifier = Modifier.size(40.dp),
         ) {
             Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.padding(8.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        } }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -583,8 +588,10 @@ private fun MessageRow(
                         } else Modifier,
                     ),
                 )
+                ChatMemberLevel(badges)
                 MessageTimeText(message.createdAtMillis, dates)
             }
+            ChatClubLine(badges?.clubBadge)
             Card(
                 colors = CardDefaults.cardColors(containerColor = if (isOwn) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.surface),

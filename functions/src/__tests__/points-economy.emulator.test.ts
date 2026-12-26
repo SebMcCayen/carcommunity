@@ -783,3 +783,29 @@ describe('Kronjakt crowns fold into the daily cap', () => {
     expect(String(entry.description)).not.toContain('→');
   });
 });
+
+describe('Level XP daily opens', () => {
+  it('uses the server day, clips at the total cap and deduplicates concurrent opens', async () => {
+    const member = await createProvisionedUser('level-open');
+    const config = adminDb.doc('levelsConfig/launch');
+    try {
+      await config.set({ startsAt: Timestamp.fromMillis(Date.now() - 60_000), active: true });
+      const ref = adminDb.doc(`levels/${member.uid}`);
+      await ref.set({ xp: 10399, level: 9 });
+      await signInAs(member);
+      await expect(call('levels-recordDailyOpen', { xp: 100 })).rejects.toMatchObject({
+        code: 'functions/invalid-argument',
+      });
+      const receipts = await Promise.all([
+        call('levels-recordDailyOpen', {}),
+        call('levels-recordDailyOpen', {}),
+      ]);
+      expect(receipts.map(({ data }) => (data as { awarded: number }).awarded).sort()).toEqual([0, 1]);
+      expect((await ref.get()).data()).toMatchObject({ xp: 10400, level: 9, weekXp: 1 });
+      expect((await adminDb.doc(`users/${member.uid}`).get()).get('level')).toBe(9);
+      expect(await entryCount(member.uid)).toBe(0);
+    } finally {
+      await config.delete();
+    }
+  });
+});

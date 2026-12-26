@@ -36,6 +36,9 @@ data class MemberProfile(
     val supporterBadge: com.kungsbackacarcommunity.app.profile.SupporterBadge =
         com.kungsbackacarcommunity.app.profile.SupporterBadge(),
     val clubBadge: com.kungsbackacarcommunity.app.profile.ClubBadge? = null,
+    val level: Int? = null,
+    val plusBadge: com.kungsbackacarcommunity.app.profile.SupporterBadge =
+        com.kungsbackacarcommunity.app.profile.SupporterBadge(),
 )
 
 /**
@@ -136,9 +139,12 @@ sealed interface MemberProfileState {
 data class MemberAvatarBadges(
     val supporterBadge: com.kungsbackacarcommunity.app.profile.SupporterBadge,
     val clubBadge: com.kungsbackacarcommunity.app.profile.ClubBadge?,
+    val level: Int? = null,
+    val plusBadge: com.kungsbackacarcommunity.app.profile.SupporterBadge =
+        com.kungsbackacarcommunity.app.profile.SupporterBadge(),
 ) {
     fun applyTo(profile: MemberProfile): MemberProfile =
-        profile.copy(supporterBadge = supporterBadge, clubBadge = clubBadge)
+        profile.copy(supporterBadge = supporterBadge, clubBadge = clubBadge, level = level, plusBadge = plusBadge)
 
     companion object {
         fun fromFields(fields: Map<String, Any?>?): MemberAvatarBadges = MemberAvatarBadges(
@@ -146,6 +152,10 @@ data class MemberAvatarBadges(
                 fields?.get("supporterBadgeEligible"), fields?.get("showSupporterBadge"),
             ),
             com.kungsbackacarcommunity.app.profile.ClubBadge.fromField(fields?.get("clubBadge")),
+            com.kungsbackacarcommunity.app.levels.publicLevel(fields?.get("level")),
+            com.kungsbackacarcommunity.app.profile.SupporterBadge.fromFields(
+                fields?.get("plusBadgeEligible"), fields?.get("showPlusBadge"),
+            ),
         )
     }
 }

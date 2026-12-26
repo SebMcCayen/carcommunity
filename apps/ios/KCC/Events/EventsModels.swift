@@ -266,14 +266,13 @@ enum Events {
 
     static func checkInRefreshCadence(
         event: EventSummary,
-        isPaidSubscriber: Bool,
         hasLocationProvider: Bool,
         isPending: Bool,
         isVerified: Bool,
         anchor: Date?,
         now: Date
     ) -> EventCheckInRefreshCadence {
-        guard isPaidSubscriber, hasLocationProvider, !isVerified,
+        guard hasLocationProvider, !isVerified,
               event.status == .published || event.status == .completed,
               event.latitude != nil, event.longitude != nil,
               let start = event.startsAt

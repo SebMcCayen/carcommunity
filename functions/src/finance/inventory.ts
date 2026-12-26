@@ -831,6 +831,7 @@ export const CALLABLE_COST_CLASS: Record<string, CallableCostClass> = {
   'points.adminAdjust': 'admin-rare',
   'points.adminReverse': 'admin-rare',
   'points.recordDailyOpen': 'variable-member',
+  'levels.recordDailyOpen': 'variable-member',
   'partners.submitApplication': 'variable-member',
   'partners.portal': 'explicit-workload',
   'partners.reviewApplication': 'admin-rare',

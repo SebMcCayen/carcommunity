@@ -138,7 +138,7 @@ Detta dokument är den låsta produktsanningen för `carcommunity` och ska anvä
 
 - Alla inloggade, ej begränsade användare får läsa fullständiga publicerade eventdetaljer
   och svara på RSVP. Deltagarnamn är betalda; antal deltagare får visas gratis.
-- Eventincheckning kräver aktiv Plus/Supporter och befintliga plats-/tidskontroller.
+- Inloggade, ej begränsade konton kan checka in och verifiera närvaro. Plats- och tidskontroller gäller för alla nivåer.
 - Nya eventannonser är läsbara för alla nivåer. Endast administratörer får skriva
   manuella annonser; backend får automatiskt annonsera publicerade medlemsevent.
   Notispreferenser, blockering, publiceringsstatus och idempotens respekteras.

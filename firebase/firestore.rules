@@ -264,6 +264,7 @@ service cloud.firestore {
         && (!keys.hasAny(['instagram']) || validInstagramHandle(data))
         && (!keys.hasAny(['youtube']) || validYoutubeHandle(data))
         && (!keys.hasAny(['showSupporterBadge']) || data.showSupporterBadge is bool)
+        && (!keys.hasAny(['showPlusBadge']) || data.showPlusBadge is bool)
         && (!keys.hasAny(['showMembershipMapRing']) || data.showMembershipMapRing is bool)
         && (!keys.hasAny(['updatedAt']) || isServerTimestamp(data.updatedAt));
     }
@@ -278,7 +279,7 @@ service cloud.firestore {
       return keys.hasOnly([
           'displayName', 'avatarPath', 'bio',
           'facebook', 'instagram', 'youtube',
-          'updatedAt', 'showSupporterBadge', 'showMembershipMapRing'
+          'updatedAt', 'showSupporterBadge', 'showPlusBadge', 'showMembershipMapRing'
         ])
         && validUserProfileFields(keys, uid);
     }
@@ -528,6 +529,10 @@ service cloud.firestore {
     // list access, or any client write path (including to an administrator).
     match /carCommunityChatRestrictions/{userId} {
       allow get: if isOwner(userId);
+    }
+
+    match /levels/{userId} {
+      allow get: if isCarCommunityOwner(userId) && isNotSuspended();
     }
 
     match /users/{userId} {

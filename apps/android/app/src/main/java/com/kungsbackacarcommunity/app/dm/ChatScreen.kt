@@ -59,6 +59,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import com.kungsbackacarcommunity.app.R
+import com.kungsbackacarcommunity.app.levels.ChatClubLine
+import com.kungsbackacarcommunity.app.levels.ChatMemberLevel
+import com.kungsbackacarcommunity.app.levels.rememberSenderBadges
 import com.kungsbackacarcommunity.app.blocking.BlockActionStatus
 import com.kungsbackacarcommunity.app.chat.ChatLinkSpans
 import com.kungsbackacarcommunity.app.chat.ChatQuoteHeader
@@ -202,6 +205,7 @@ fun ChatScreen(
     }
 
 
+    val memberBadges = rememberSenderBadges(otherUid)
     AeroPage(
         title = otherName ?: stringResource(R.string.dm_unknownMember),
         modifier = modifier,
@@ -220,6 +224,16 @@ fun ChatScreen(
         // where it already applies the status-bar inset for the same reason.
         contentWindowInsets = WindowInsets.ime.union(WindowInsets.navigationBars),
     ) {
+        memberBadges?.let {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = KccSpacing.s3),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(KccSpacing.s2),
+            ) {
+                ChatMemberLevel(it)
+                ChatClubLine(it.clubBadge)
+            }
+        }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (threadLoading && messages.isEmpty()) {
                 CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))

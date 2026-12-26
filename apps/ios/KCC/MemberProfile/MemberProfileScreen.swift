@@ -139,7 +139,7 @@ struct MemberProfileScreen: View {
     private func profile(_ content: MemberProfileContent) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: KccSpacing.s4) {
-                MemberProfileHeader(profile: content.profile, pointsBalance: content.pointsBalance, avatarURL: coordinator.avatarURL)
+                MemberProfileHeader(profile: content.profile, avatarURL: coordinator.avatarURL)
                 relationshipActions(content.profile)
                 socialLinks(content.profile)
                 if let joined = content.profile.createdAt {

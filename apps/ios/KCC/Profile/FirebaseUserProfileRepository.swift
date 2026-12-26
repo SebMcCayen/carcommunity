@@ -61,6 +61,11 @@ final class FirebaseUserProfileRepository: UserProfileRepository, @unchecked Sen
         try? await storage.reference(withPath: avatarPath).downloadURL()
     }
 
+    func updateMembershipEmblem(uid: String, membership: MembershipEmblem, visible: Bool) async throws {
+        try await firestore.collection(Self.usersCollection).document(uid)
+            .updateData([membership.preferenceField: visible])
+    }
+
     func updateProfile(uid: String, profile: ValidatedProfile) async throws {
         var update: [String: Any] = [
             "displayName": profile.displayName,
@@ -147,7 +152,7 @@ final class FirebaseUserProfileRepository: UserProfileRepository, @unchecked Sen
     /// singleton shared with `FirebaseEventsRepository`, whose factory
     /// applies the same emulator settings; the host check below makes the
     /// second application a no-op instead of mutating settings twice.
-    static func createIfAvailable() -> UserProfileRepository? {
+    static func createIfAvailable() -> FirebaseUserProfileRepository? {
         guard FirebaseApp.app() != nil else { return nil }
         cachedLock.lock()
         defer { cachedLock.unlock() }

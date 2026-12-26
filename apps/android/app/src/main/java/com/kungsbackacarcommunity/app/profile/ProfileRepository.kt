@@ -38,6 +38,8 @@ interface ProfileRepository {
     suspend fun updateAvatarPath(uid: String, avatarPath: String)
 
     /** Owner preference only; never writes eligibility or subscription data. */
+    suspend fun updateShowPlusBadge(uid: String, show: Boolean) = Unit
+
     suspend fun updateShowSupporterBadge(uid: String, show: Boolean)
 
     /** Writes only the owner preference; never the eligibility/expiry projection. */

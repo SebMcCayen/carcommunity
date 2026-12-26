@@ -48,6 +48,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kungsbackacarcommunity.app.R
+import com.kungsbackacarcommunity.app.levels.LevelAvatarFrame
+import com.kungsbackacarcommunity.app.levels.LevelLabel
+import com.kungsbackacarcommunity.app.levels.MemberShield
+import com.kungsbackacarcommunity.app.levels.MemberShieldBadge
 import com.kungsbackacarcommunity.app.badges.BadgeGlyph
 import com.kungsbackacarcommunity.app.badges.BadgeGridRows
 import com.kungsbackacarcommunity.app.badges.BadgeMedallionSize
@@ -492,7 +496,7 @@ private fun ProfileHeader(profile: MemberProfile, pointsBalance: Long?, coverIma
             verticalArrangement = Arrangement.spacedBy(KccSpacing.s3),
         ) {
             ProfileVehicleHero(coverImagePath) {
-                com.kungsbackacarcommunity.app.profile.SupporterAvatarFrame(profile.supporterBadge.visible, profile.clubBadge) {
+                LevelAvatarFrame(profile.level) {
                     Avatar(profile.avatarPath)
                 }
             }
@@ -500,20 +504,19 @@ private fun ProfileHeader(profile: MemberProfile, pointsBalance: Long?, coverIma
             // when this member has filled none in — no empty row, no
             // placeholders (ProfileSocialLinksRow).
             ProfileSocialLinksRow(handles = profile.social)
-            Text(
-                text = profile.displayName?.takeIf { it.isNotBlank() }
-                    ?: stringResource(R.string.memberProfile_unknownMember),
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Start,
-            )
-            // The member's public points, the eye-catching headline of the
-            // profile — a big number directly under the nickname (Seb, 2026-08).
-            // "How active they have been", front and centre rather than buried in
-            // a stats row lower down. A member with no wallet yet has a null
-            // balance, rendered as 0 — they genuinely have no points.
-            PointsHeadline(pointsBalance)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(KccSpacing.s2)) {
+                Text(
+                    text = profile.displayName?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.memberProfile_unknownMember),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                MemberShield.visible(profile.supporterBadge, profile.plusBadge)?.let { MemberShieldBadge(it, withTitle = true) }
+            }
             com.kungsbackacarcommunity.app.profile.ProfileClubAffiliation(profile.clubBadge)
+            profile.level?.let { LevelLabel(it) } ?: PointsHeadline(pointsBalance)
             profile.bio?.takeIf { it.isNotBlank() }?.let { bio ->
                 Text(
                     text = bio,

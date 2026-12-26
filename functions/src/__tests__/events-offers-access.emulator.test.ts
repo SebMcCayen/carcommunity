@@ -188,9 +188,6 @@ describe('events/offers permanent access policy', () => {
         await expect(
           showOfferCode.run(request(uid, { offerId: 'access-offer' })),
         ).rejects.toMatchObject({ code: 'permission-denied' });
-        await expect(checkIn.run(request(uid, sample()))).rejects.toMatchObject({
-          code: 'permission-denied',
-        });
       }
       for (const uid of ['plus', 'supporter', 'admin']) {
         const fs = env.authenticatedContext(uid, { admin: uid === 'admin' }).firestore();
@@ -203,10 +200,6 @@ describe('events/offers permanent access policy', () => {
           code: 'PAIDCODE',
         });
       }
-      // Admin moderation is not a free personal attendance entitlement.
-      await expect(checkIn.run(request('admin', sample()))).rejects.toMatchObject({
-        code: 'permission-denied',
-      });
     },
   );
 
@@ -232,7 +225,17 @@ describe('events/offers permanent access policy', () => {
     }
   });
 
-  it('enforces entitlement again between the arrival and confirmation stages', async () => {
+  it('allows a Community account to check in and confirm', async () => {
+    await expect(checkIn.run(request('free', sample()))).resolves.toMatchObject({ verified: false });
+    const ref = db.doc('eventAttendance/' + attendanceDocId('access-event', 'free'));
+    const before = (await ref.get()).data()!;
+    await ref.update({
+      samples: [{ ...before.samples[0], capturedAtMs: Date.now() - 11 * 60_000 }],
+    });
+    await expect(checkIn.run(request('free', sample()))).resolves.toMatchObject({ verified: true });
+  });
+
+  it('allows confirmation after a subscription expires', async () => {
     const uid = 'downgrade';
     await localProductAccount(uid);
     await db
@@ -245,12 +248,7 @@ describe('events/offers permanent access policy', () => {
     const before = (await ref.get()).data()!;
     expect(before.sampleCount).toBe(1);
     await sub(uid, 'plus', 'expired');
-    await expect(checkIn.run(request(uid, sample()))).rejects.toMatchObject({
-      code: 'permission-denied',
-    });
-    expect((await ref.get()).data()).toEqual(before);
     // Advance only stored emulator evidence; do not wait ten minutes.
-    await sub(uid, 'supporter');
     await ref.update({
       samples: [{ ...before.samples[0], capturedAtMs: Date.now() - 11 * 60_000 }],
     });

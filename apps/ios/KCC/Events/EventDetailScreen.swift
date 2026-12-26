@@ -6,7 +6,7 @@ import UIKit
 /// the member-gated detail (precise address + long description) or the
 /// membership gate, and — for gate-passers on a published event — the RSVP
 /// row plus the public counts breakdown, eligible event-chat entry,
-/// paid/admin attendee roster, paid geofenced check-in, and creator
+/// paid/admin attendee roster, geofenced check-in, and creator
 /// edit/remove and the event-linked group-drive roster. Share/calendar remain
 /// separate slices.
 ///

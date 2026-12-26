@@ -48,7 +48,6 @@ final class EventDetailCoordinator {
     /// write.
     private let uid: String?
     private weak var locationProvider: (any LocationProvider)?
-    private let subscriptionRepository: SubscriptionStateRepository?
     /// Whether the viewer passes the member gate — mirrors Android's
     /// `passesMemberGate` parameter. While ``MemberGating/enabled`` is false
     /// every signed-in user passes; re-enabling the gate requires threading
@@ -71,9 +70,6 @@ final class EventDetailCoordinator {
     private(set) var manageState: EventManageState = .idle
     private(set) var checkInState: EventCheckInState = .idle
     private(set) var checkInPermissionPending = false
-    /// Unknown and missing entitlement both fail closed. The detail owns this
-    /// live observation so an already-open page reacts to upgrades/downgrades.
-    private(set) var isPaidSubscriber = false
     private(set) var attendanceStatus: EventAttendanceStatus?
     /// First accepted fix in this coordinator session. It fills the snapshot
     /// round-trip gap and is intentionally preserved across later failed taps.
@@ -107,7 +103,6 @@ final class EventDetailCoordinator {
         eventChatRepository: EventChatRepository? = nil,
         groupDriveRepository: GroupDriveRepository? = nil,
         locationProvider: (any LocationProvider)? = nil,
-        subscriptionRepository: SubscriptionStateRepository? = nil,
         passesMemberGate: Bool = MemberGating.allows(isActiveMember: false)
     ) {
         self.repository = repository
@@ -117,7 +112,6 @@ final class EventDetailCoordinator {
         self.groupDriveRepository = groupDriveRepository
         self.eventChatEnabled = eventChatRepository != nil
         self.locationProvider = locationProvider
-        self.subscriptionRepository = subscriptionRepository
         self.passesMemberGate = passesMemberGate
     }
 
@@ -201,14 +195,13 @@ final class EventDetailCoordinator {
 
     func canCheckIn(at now: Date) -> Bool {
         guard case .loaded(let event) = state else { return false }
-        return isPaidSubscriber && Events.canCheckIn(event, now: now) && locationProvider != nil
+        return uid != nil && Events.canCheckIn(event, now: now) && locationProvider != nil
     }
 
     func checkInRefreshCadence(at now: Date) -> EventCheckInRefreshCadence {
-        guard case .loaded(let event) = state else { return .none }
+        guard uid != nil, case .loaded(let event) = state else { return .none }
         return Events.checkInRefreshCadence(
             event: event,
-            isPaidSubscriber: isPaidSubscriber,
             hasLocationProvider: locationProvider != nil,
             isPending: checkInPending,
             isVerified: checkInVerified,
@@ -295,8 +288,7 @@ final class EventDetailCoordinator {
     }
 
     func checkIn() {
-        guard case .loaded(let event) = state,
-              isPaidSubscriber,
+        guard uid != nil, case .loaded(let event) = state,
               Events.canCheckIn(event),
               checkInState != .working,
               let provider = locationProvider,
@@ -444,16 +436,6 @@ final class EventDetailCoordinator {
                     coordinator.firstCheckInFixAt = nil
                 }
             })
-            if let subscriptionRepository {
-                let tierStream = subscriptionRepository.subscription(uid: uid)
-                subscriptions.append(consume(tierStream) { coordinator, subscription in
-                    guard let tier = subscription?.effectiveTier else {
-                        coordinator.isPaidSubscriber = false
-                        return
-                    }
-                    coordinator.isPaidSubscriber = tier == .plus || tier == .supporter
-                })
-            }
         }
 
         if let eventChatRepository {

@@ -4180,3 +4180,29 @@ describe('Firestore – Kronjakt paywall (crownHuntRequirePaid) read gate', () =
     await assertSucceeds(getDoc(doc(freeFs, 'crownHuntPoints', 'chp-p-active')));
   });
 });
+
+describe('Firestore – levels', () => {
+  it('only lets the owner read progress and nobody directly write or enumerate it', async () => {
+    const uid = 'levels-rules-owner';
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'levels', uid), { level: 19, xp: 1926 });
+      await setDoc(doc(ctx.firestore(), 'levels', uid, 'activities', 'meet_example'), { awarded: 50 });
+      await setDoc(doc(ctx.firestore(), 'users', uid), { level: 19, plusBadgeEligible: true });
+    });
+    const owner = testEnv.authenticatedContext(uid).firestore();
+    const other = testEnv.authenticatedContext('levels-rules-other').firestore();
+    const anonymous = testEnv.unauthenticatedContext().firestore();
+    await assertSucceeds(getDoc(doc(owner, 'levels', uid)));
+    await assertFails(getDoc(doc(other, 'levels', uid)));
+    await assertFails(getDoc(doc(anonymous, 'levels', uid)));
+    await assertFails(getDocs(collection(owner, 'levels')));
+    await assertFails(getDoc(doc(owner, 'levels', uid, 'activities', 'meet_example')));
+    await assertFails(updateDoc(doc(owner, 'levels', uid), { xp: 10400 }));
+    await assertFails(setDoc(doc(owner, 'levelsConfig', 'launch'), { active: true }));
+    await assertFails(updateDoc(doc(owner, 'users', uid), { level: 50 }));
+    await assertFails(updateDoc(doc(owner, 'users', uid), { plusBadgeEligible: true, level: 50 }));
+    await assertFails(updateDoc(doc(owner, 'users', uid), { plusBadgeEligible: false }));
+    await assertSucceeds(updateDoc(doc(owner, 'users', uid), { showPlusBadge: false }));
+    expect((await assertSucceeds(getDoc(doc(other, 'users', uid)))).get('level')).toBe(19);
+  });
+});

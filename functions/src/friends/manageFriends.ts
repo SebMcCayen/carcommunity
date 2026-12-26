@@ -49,6 +49,7 @@
  *    NOT_ADDABLE stays opaque in both block directions (see friends-core.ts).
  */
 
+import { prepareFriendshipMilestones } from '../levels/progress';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { onCall } from '../access/callable';
 import { logger } from 'firebase-functions';
@@ -392,6 +393,8 @@ export const sendRequest = onCall(CALLABLE_OPTS, async (request): Promise<SendRe
     // The other party already has a pending request to the caller → befriend
     // immediately instead of stacking a mirror request (no stuck state).
     if (incoming.exists && incoming.data()?.status === 'pending') {
+      const saveMilestones = await prepareFriendshipMilestones(tx, [actor.uid, targetUid], now);
+      saveMilestones();
       tx.set(
         callerFriendRef,
         buildFriendshipDocument(targetUid, targetProfile, () => Timestamp.fromDate(now)),
@@ -583,6 +586,8 @@ export const respondRequest = onCall(
 
       const callerProfile = toProfileProjection(callerSnap.data());
       const fromProfile = toProfileProjection(fromSnap.data());
+      const saveMilestones = await prepareFriendshipMilestones(tx, [actor.uid, fromUid], now);
+      saveMilestones();
 
       tx.set(
         friendshipRef(actor.uid, fromUid),

@@ -30,16 +30,34 @@ fun SupporterBadgeSetting(repository: ProfileRepository, uid: String) {
     }
     val status by coordinator.status.collectAsState()
     val scope = rememberCoroutineScope()
+    val profile = (profileState as? ProfileState.Loaded)?.profile
     SupporterBadgeSettingRow(
-        badge = (profileState as? ProfileState.Loaded)?.profile?.supporterBadge,
+        badge = profile?.supporterBadge,
         status = status,
         onToggle = { scope.launch { coordinator.save(it) } },
     )
+    if (profile?.plusBadge?.eligible == true) {
+        val plusCoordinator = remember(repository, uid) {
+            SupporterBadgePreferenceCoordinator { repository.updateShowPlusBadge(uid, it) }
+        }
+        val plusStatus by plusCoordinator.status.collectAsState()
+        SupporterBadgeSettingRow(
+            badge = profile.plusBadge,
+            status = plusStatus,
+            onToggle = { scope.launch { plusCoordinator.save(it) } },
+            plus = true,
+        )
+    }
 }
 
 @Composable
-fun SupporterBadgeSettingRow(badge: SupporterBadge?, status: ProfileEditStatus, onToggle: (Boolean) -> Unit) {
-    val title = stringResource(R.string.supporterBadge_settingTitle)
+fun SupporterBadgeSettingRow(
+    badge: SupporterBadge?,
+    status: ProfileEditStatus,
+    onToggle: (Boolean) -> Unit,
+    plus: Boolean = false,
+) {
+    val title = stringResource(if (plus) R.string.levels_plusVisibility else R.string.supporterBadge_settingTitle)
     Column(modifier = Modifier.padding(horizontal = KccSpacing.s4)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f))
@@ -50,7 +68,7 @@ fun SupporterBadgeSettingRow(badge: SupporterBadge?, status: ProfileEditStatus, 
                 modifier = Modifier.semantics { contentDescription = title },
             )
         }
-        Text(stringResource(R.string.supporterBadge_settingBody), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(if (plus) R.string.levels_plusVisibilityDescription else R.string.supporterBadge_settingBody), style = MaterialTheme.typography.bodySmall)
         if (status == ProfileEditStatus.Failed) {
             Text(stringResource(R.string.supporterBadge_saveFailed), color = MaterialTheme.colorScheme.error)
         }

@@ -11,7 +11,7 @@ unchanged. Do not enable the legacy global membership switches.
 | Garage vehicles                                         | 2               | 5               | 10                   |
 | History browsing                                        | Newest 5        | Rolling 90 days | All retained         |
 | Published event details and RSVP                        | Yes             | Yes             | Yes                  |
-| Personal event check-in                                 | No              | Yes             | Yes                  |
+| Personal event check-in                                 | Yes             | Yes             | Yes                  |
 | Attendee identities                                     | No              | Yes             | Yes                  |
 | Public partner information                              | Yes             | Yes             | Yes                  |
 | Member partner details and discount codes               | No              | Yes             | Yes                  |
@@ -26,7 +26,7 @@ unchanged. Do not enable the legacy global membership switches.
 
 Signed-in account, suspension/deletion, ownership, blocks, moderation, location,
 time, rate-limit and App Check restrictions still apply. Administrator access
-for moderation is separate from personal paid check-in. Automatic backend
+for moderation is separate from personal check-in. Automatic backend
 announcements may announce published member-created events; users cannot compose
 manual announcements. Notification preferences still apply.
 
@@ -57,8 +57,8 @@ resetting the counter; downgrading never removes earned KP.
 
 - [ ] Unit/type checks, shared contracts and generated Swedish/English strings agree.
 - [ ] Free user can read published details and RSVP but cannot obtain attendee
-      identities or check in through either the screen or direct requests.
-- [ ] Paid user can check in only when existing time/location rules also pass.
+      identities through either the screen or direct requests.
+- [ ] Community, Plus and Supporter users can check in when existing time/location rules pass.
 - [ ] Free direct reads/callables cannot retrieve member offer details or codes;
       public partner pages still work. Missing/invalid subscription fails closed.
 - [ ] Free social/convoy/incident/save flows work; blocked/restricted/unauthenticated

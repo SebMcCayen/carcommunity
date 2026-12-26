@@ -10,9 +10,14 @@ struct ProfileScreen: View {
     let onSignOut: () -> Bool
     let onBack: () -> Void
     let onOpenPoints: (() -> Void)?
+    let onFindEvents: (() -> Void)?
+    let onOpenGarage: (() -> Void)?
     let onOpenDrives: (() -> Void)?
     let onOpenWhatsNew: (() -> Void)?
     let onOpenAccountDeletion: (() -> Void)?
+    @Environment(\.currentLevelProgress) private var levelProgress
+    @State private var emblemSaveFailed = false
+    @State private var emblemSaveInFlight = false
     @State private var coordinator: ProfileCoordinator
     @State private var editor: ProfileEditCoordinator
     @State private var pointsCoordinator: PointsCoordinator
@@ -27,6 +32,8 @@ struct ProfileScreen: View {
     init(
         uid: String?, displayName: String?, onSignOut: @escaping () -> Bool,
         onBack: @escaping () -> Void, onOpenPoints: @escaping () -> Void,
+        onFindEvents: (() -> Void)? = nil,
+        onOpenGarage: (() -> Void)? = nil,
         onOpenDrives: (() -> Void)? = nil,
         onOpenWhatsNew: (() -> Void)? = nil,
         onOpenAccountDeletion: @escaping () -> Void
@@ -39,6 +46,8 @@ struct ProfileScreen: View {
             onSignOut: onSignOut,
             onBack: onBack,
             onOpenPoints: pointsRepository == nil ? nil : onOpenPoints,
+            onFindEvents: onFindEvents,
+            onOpenGarage: onOpenGarage,
             onOpenDrives: onOpenDrives,
             onOpenWhatsNew: onOpenWhatsNew,
             onOpenAccountDeletion: FirebaseAccountDeletionRepository.createIfAvailable() == nil
@@ -56,6 +65,8 @@ struct ProfileScreen: View {
         uid: String? = nil, displayName: String?, onSignOut: @escaping () -> Bool,
         onBack: @escaping () -> Void,
         onOpenPoints: (() -> Void)? = nil,
+        onFindEvents: (() -> Void)? = nil,
+        onOpenGarage: (() -> Void)? = nil,
         onOpenDrives: (() -> Void)? = nil,
         onOpenWhatsNew: (() -> Void)? = nil,
         onOpenAccountDeletion: (() -> Void)? = nil,
@@ -69,6 +80,8 @@ struct ProfileScreen: View {
         self.onSignOut = onSignOut
         self.onBack = onBack
         self.onOpenPoints = onOpenPoints
+        self.onFindEvents = onFindEvents
+        self.onOpenGarage = onOpenGarage
         self.onOpenDrives = onOpenDrives
         self.onOpenWhatsNew = onOpenWhatsNew
         self.onOpenAccountDeletion = onOpenAccountDeletion
@@ -109,7 +122,13 @@ struct ProfileScreen: View {
                             .disabled(editor.status == .uploading || editor.status == .saving)
                         }
                         nameText
-                        if !editing { profileDetails }
+                        if !editing {
+                            if let level = profileIdentity.level {
+                                LevelNumber(level: level).font(.subheadline.bold()).foregroundStyle(KccTheme.driver)
+                            }
+                            if let club = profileIdentity.club { LevelClubLine(club: club) }
+                            profileDetails
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .kccContentCard()
@@ -141,6 +160,12 @@ struct ProfileScreen: View {
                             .accessibilityIdentifier("profile.myDrives")
                         }
                         if let uid { AccountWarningsSection(uid: uid).id(uid) }
+                        if let levelProgress {
+                            LevelProgressCard(progress: levelProgress, onFindEvents: onFindEvents, onOpenGarage: onOpenGarage)
+                        }
+                        if let membership = profileIdentity.membership {
+                            membershipPreference(membership)
+                        }
                         ProfilePointsSection(
                             balance: pointsCoordinator.balance,
                             recentEarnings: pointsCoordinator.recentEarnings,
@@ -262,6 +287,7 @@ struct ProfileScreen: View {
         }
         .frame(width: 96, height: 96)
         .clipShape(Circle())
+        .modifier(RoyalRacingAvatarFrame(level: profileIdentity.level))
         .accessibilityLabel(Text("profile.avatarAlt"))
     }
 
@@ -270,8 +296,36 @@ struct ProfileScreen: View {
     }
 
     @ViewBuilder private var nameText: some View {
-        if let resolvedDisplayName { Text(resolvedDisplayName).font(.title2.weight(.semibold)).multilineTextAlignment(.center) }
-        else { Text("profile.emptyDisplayName").foregroundStyle(.secondary) }
+        if let resolvedDisplayName {
+            ProfileIdentityLine(name: resolvedDisplayName, identity: profileIdentity)
+        } else { Text("profile.emptyDisplayName").foregroundStyle(.secondary) }
+    }
+
+    private var profileIdentity: PublicLevelIdentity {
+        loadedProfile?.levelIdentity ?? .init()
+    }
+
+    private func membershipPreference(_ membership: MembershipEmblem) -> some View {
+        VStack(alignment: .leading, spacing: KccSpacing.s1) {
+            Toggle(isOn: Binding(
+                get: { profileIdentity.showsMembership },
+                set: { visible in
+                    guard let uid, let repository = FirebaseUserProfileRepository.createIfAvailable() else { return }
+                    emblemSaveFailed = false
+                    emblemSaveInFlight = true
+                    Task {
+                        defer { emblemSaveInFlight = false }
+                        do { try await repository.updateMembershipEmblem(uid: uid, membership: membership, visible: visible) }
+                        catch { emblemSaveFailed = true }
+                    }
+                }
+            )) {
+                Text(membership == .plus ? "levels.plusVisibility" : "levels.supporterVisibility")
+            }
+            .disabled(emblemSaveInFlight)
+            if emblemSaveFailed { Text("profile.saveError").foregroundStyle(.red).font(.footnote) }
+        }
+        .kccContentCard()
     }
 
     @ViewBuilder private var profileDetails: some View {

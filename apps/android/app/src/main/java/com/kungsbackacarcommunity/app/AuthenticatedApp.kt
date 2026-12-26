@@ -1020,6 +1020,7 @@ fun AuthenticatedApp(
             DockedMapSheetHost(ownerKey = uid) {
             val mapSheetHost = LocalDockedMapSheetHost.current
             val profile = (profileState as? ProfileState.Loaded)?.profile
+            val levelProgress = com.kungsbackacarcommunity.app.levels.rememberLevelProgress(uid)
             // One owner-readable subscription listener for the whole signed-in
             // shell. Garage limits and Membership consume the same snapshot.
             val subscriptionFlow =
@@ -4053,7 +4054,14 @@ fun AuthenticatedApp(
             var invitationFooterHeightPx by remember { mutableIntStateOf(0) }
             var invitationDockHeightPx by remember { mutableIntStateOf(0) }
             val markerTaps = remember(mapSurface) { MapMarkerTaps() }
+            val levelCelebration = com.kungsbackacarcommunity.app.levels.rememberLevelCelebration(
+                uid = uid,
+                level = levelProgress?.level,
+                canShow = !isSharingUi && navDestination == null && !navSearchOpen && recordingState !is RecordingState.Recording,
+            )
             CompositionLocalProvider(
+                com.kungsbackacarcommunity.app.levels.LocalLevelProgress provides levelProgress,
+                com.kungsbackacarcommunity.app.levels.LocalLevelCelebration provides levelCelebration,
                 LocalShellMapMarkerTaps provides markerTaps,
                 LocalSnackbarHostState provides snackbarHostState,
                 com.kungsbackacarcommunity.app.roadcameras.LocalRoadCameraLayers provides roadCameraLayers,
@@ -9030,6 +9038,8 @@ private fun RouteHost(
                     pointsBalance = pointsBalance,
                     recentPointsEarnings = recentPointsEarnings,
                     onOpenDrives = { onOpenRoute(ShellRoute.MyDrives) },
+                    onOpenLevelEvents = { onOpenRoute(ShellRoute.Events) },
+                    onOpenLevelGarage = { onOpenRoute(ShellRoute.Garage) },
                     // The points card is now the ONLY way into the full ledger
                     // (the profile menu's "Points" row was removed). Pushed, not
                     // opened as a root, so Back returns to the profile that sent
@@ -9106,7 +9116,6 @@ private fun RouteHost(
                             isAdmin = profileIsAdmin,
                             isPaidSubscriber = storedSubscription.isPaidSubscriber,
                         ),
-                    isPaidSubscriber = storedSubscription.isPaidSubscriber,
                     onUpgrade = { onOpenRoute(ShellRoute.Subscription) },
                     chatRepository = chatRepository,
                     chatCoordinator = chatCoordinator,
