@@ -19,7 +19,7 @@
     "mapbox-gl": "^3.32.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "react-router-dom": "^7.18.4"
+    "react-router-dom": "^7.18.8"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -36,7 +36,7 @@
     "jsdom": "^30.1.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.71.0",
-    "vite": "^8.3.5",
+    "vite": "^8.3.7",
     "vitest": "^5.0.3"
   }
 }
