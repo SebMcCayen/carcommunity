@@ -21,6 +21,7 @@ import com.google.firebase.functions.FirebaseFunctions
 import com.kungsbackacarcommunity.app.memberprofile.MemberAvatarBadges
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOf
 import com.kungsbackacarcommunity.app.firebase.await
@@ -87,11 +88,11 @@ internal fun rememberLevelProgress(uid: String): LevelProgress? {
 @Composable
 internal fun rememberSenderBadges(uid: String): MemberAvatarBadges? {
     val context = LocalContext.current
-    val flow = remember(context, uid) {
+    val flow: Flow<MemberAvatarBadges?> = remember(context, uid) {
         if (uid.isBlank() || FirebaseApp.getApps(context).isEmpty()) {
             flowOf(null)
         } else {
-            callbackFlow {
+            callbackFlow<MemberAvatarBadges?> {
                 val registration = FirebaseFirestore.getInstance().collection("users").document(uid)
                     .addSnapshotListener { snapshot, error ->
                         trySend(if (error == null && snapshot?.exists() == true) {

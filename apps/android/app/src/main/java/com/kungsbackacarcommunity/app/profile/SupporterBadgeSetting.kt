@@ -54,8 +54,8 @@ fun SupporterBadgeSetting(repository: ProfileRepository, uid: String) {
 fun SupporterBadgeSettingRow(
     badge: SupporterBadge?,
     status: ProfileEditStatus,
-    onToggle: (Boolean) -> Unit,
     plus: Boolean = false,
+    onToggle: (Boolean) -> Unit,
 ) {
     val title = stringResource(if (plus) R.string.levels_plusVisibility else R.string.supporterBadge_settingTitle)
     Column(modifier = Modifier.padding(horizontal = KccSpacing.s4)) {

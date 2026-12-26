@@ -3,6 +3,9 @@ import {
   legendProgress, levelForXp, MAX_XP, mergeLevelProgress, qualifyingConvoyLeader, type LevelProgress,
 } from './core';
 import { summarizeLegacyPoints } from './migration-core';
+import { isProfileImagePath } from './profile-image';
+
+type VerifyProfileImage = (path: string) => Promise<boolean>;
 
 function counter(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -14,8 +17,10 @@ function eligibleProfile(profile: DocumentData | undefined): boolean {
   return profile != null && profile.deleted !== true;
 }
 
-/** Evidence is read at the same instant for all accounts. No location samples are read. */
-async function projectAccount(db: Firestore, uid: string, readTime: Timestamp) {
+/** Firestore evidence uses a common instant. Storage confirms the historical image path. */
+async function projectAccount(
+  db: Firestore, uid: string, readTime: Timestamp, verifyProfileImage: VerifyProfileImage,
+) {
   const user = db.collection('users').doc(uid);
   const ledger = db.collection('pointsLedger').doc(uid);
   const badgeProgress = db.collection('badgeProgress').doc(uid);
@@ -63,10 +68,11 @@ async function projectAccount(db: Firestore, uid: string, readTime: Timestamp) {
       const reciprocal = await tx.get(db.collection('users').doc(id).collection('friends').doc(uid));
       return reciprocal.exists;
     }));
+    const storedAvatar = profile?.avatarPath;
+    const path = isProfileImagePath(uid, storedAvatar) ? storedAvatar : undefined;
+    const profilePicture = path !== undefined && await verifyProfileImage(path);
     const progress: LevelProgress = {
-      profilePicture: typeof profile?.avatarPath === 'string' &&
-        profile.avatarPath.startsWith(`profileImages/${uid}/`) &&
-        profile.avatarPath.length > `profileImages/${uid}/`.length,
+      profilePicture,
       garageCar: !garage.empty || keys.includes('garage_created') ||
         counter(counters?.get('vehiclesInGarage')) > 0,
       fiveFriends: friendsConfirmed.filter(Boolean).length >= 5,
@@ -86,6 +92,7 @@ async function projectAccount(db: Firestore, uid: string, readTime: Timestamp) {
         counter(counters?.get('completedEventsAttended')) > attendance.size,
       unverifiableFriendships: friendsConfirmed.filter(Boolean).length !== friends.size,
       potentialMissingConvoys: counter(counters?.get('convoysLed')) > convoyCount,
+      missingStoredProfileImage: path !== undefined && !profilePicture,
     };
   }, { readOnly: true, readTime });
 }
@@ -182,7 +189,7 @@ async function* memberIds(db: Firestore): AsyncGenerator<string> {
 export async function runLevelMigration(
   db: Firestore,
   cutoff: Timestamp,
-  options: { apply: boolean; details: boolean },
+  options: { apply: boolean; details: boolean; verifyProfileImage: VerifyProfileImage; applyUndisputed?: boolean },
 ) {
   const ref = launchRef(db);
   if (options.apply &&
@@ -214,6 +221,8 @@ export async function runLevelMigration(
     startLevels: {} as Record<number, number>,
     balanceMismatches: 0,
     entriesRequiringReview: 0,
+    accountsRequiringReview: 0,
+    accountsWithoutStoredProfileImage: 0,
     accountsWithIncompleteFriendships: 0,
     accountsWithAttendanceGaps: 0,
     accountsWithHigherBadgeConvoyCount: 0,
@@ -230,13 +239,15 @@ export async function runLevelMigration(
       summary.alreadyImported++;
       continue;
     }
-    const plan = await projectAccount(db, uid, readTime);
+    const plan = await projectAccount(db, uid, readTime, options.verifyProfileImage);
     if (!plan) {
       summary.skipped++;
       continue;
     }
-    plans.set(uid, plan);
     const { progress, totals } = plan;
+    const reviewEntries = totals.unclassifiedEarnings + totals.invalidAmounts + totals.unmatchedReversals;
+    const disputed = plan.balanceMismatch || reviewEntries > 0;
+    if (!disputed) plans.set(uid, plan);
     const xp = totals.startXp;
     const level = levelForXp(xp, progress);
     summary.planned++;
@@ -246,8 +257,9 @@ export async function runLevelMigration(
     summary.eligiblePoints += totals.eligiblePoints;
     summary.startXp += xp;
     summary.balanceMismatches += Number(plan.balanceMismatch);
-    summary.entriesRequiringReview += totals.unclassifiedEarnings + totals.invalidAmounts +
-      totals.unmatchedReversals;
+    summary.entriesRequiringReview += reviewEntries;
+    summary.accountsRequiringReview += Number(disputed);
+    summary.accountsWithoutStoredProfileImage += Number(plan.missingStoredProfileImage);
     summary.accountsWithIncompleteFriendships += Number(plan.unverifiableFriendships);
     summary.accountsWithAttendanceGaps += Number(plan.potentialMissingAttendance);
     summary.accountsWithHigherBadgeConvoyCount += Number(plan.potentialMissingConvoys);
@@ -256,12 +268,15 @@ export async function runLevelMigration(
       eligiblePoints: totals.eligiblePoints,
       xp,
       level,
+      disputed,
+      missingStoredProfileImage: plan.missingStoredProfileImage,
       ...progress,
     });
   }
-  const preflightFailed = summary.balanceMismatches > 0 || summary.entriesRequiringReview > 0 ||
-    summary.incompatibleLaunchAccounts > 0;
-  if (options.apply && !preflightFailed) {
+  const preflightFailed = summary.accountsRequiringReview > 0 || summary.incompatibleLaunchAccounts > 0;
+  const mayApply = summary.incompatibleLaunchAccounts === 0 &&
+    (summary.accountsRequiringReview === 0 || options.applyUndisputed === true);
+  if (options.apply && mayApply) {
     for (const [uid, plan] of plans) {
       const outcome = await importAccount(db, uid, cutoff, plan);
       if (outcome === 'imported') summary.imported++;

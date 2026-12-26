@@ -35,8 +35,8 @@
   },
   "supporterBadge": {
     "accessibility": "Supporter crown",
-    "settingTitle": "Show Supporter crown",
-    "settingBody": "Shows a small crown on your profile picture while your Supporter membership is active. Your choice is saved even when your membership ends.",
+    "settingTitle": "Show Supporter badge",
+    "settingBody": "Shows the Supporter badge while your membership is active. Your choice is saved even when your membership ends.",
     "saveFailed": "Could not save your choice. Please try again."
   },
   "app": {
@@ -305,7 +305,7 @@
     "teaserTitle": "Membership",
     "teaserBody": "Explore Plus benefits or support the community with Supporter.",
     "memberMonthlyTitle": "Monthly Membership",
-    "memberRequiredBody": "Event details, RSVP, social features and driving statistics are free. Check-in is free. Plus and Supporter include attendee names and member partner offers.",
+    "memberRequiredBody": "Event details, RSVP, check-in, social features and driving statistics are free. Plus and Supporter include attendee names and member partner offers.",
     "purchaseHandledExternally": "Subscriptions are purchased through the App Store or Google Play.",
     "accessLimitedBySuspension": "Your access may be restricted in the event of suspension or violations.",
     "currentEntitlementMember": "You have an active membership.",
@@ -441,10 +441,10 @@
     "completedBadge": "Held",
     "memberRequiredTitle": "Event information unavailable",
     "memberRequiredBody": "Published event details and RSVP are free for signed-in users. Your account cannot access this event right now.",
-    "memberGateBody": "Published event details and RSVP are free. Check-in is free. Attendee names require Plus or Supporter.",
+    "memberGateBody": "Published event details, RSVP and check-in are free. Attendee names require Plus or Supporter.",
     "memberDetailPlaceholder": "Description",
     "upgradeDetailsTitle": "More with Plus or Supporter",
-    "upgradeDetailsBody": "Full event details and RSVP are free. Check-in is free. Plus and Supporter unlock attendee names.",
+    "upgradeDetailsBody": "Full event details, RSVP and check-in are free. Plus and Supporter unlock attendee names.",
     "upgradeDetailsAction": "See Plus and Supporter",
     "organizerLabel": "Organizer: %1$s",
     "navigationPlaceholder": "Navigation will open in Apple Maps or Google Maps in a later version.",

@@ -1,9 +1,33 @@
 import { Timestamp } from 'firebase-admin/firestore';
 import { db } from '../firebase';
+import { identityKeys, isCarCommunityRestricted } from '../access/carCommunity-core';
 import { readCount, stockholmWeekKey } from '../points/points-economy-core';
 import { levelForXp, MAX_XP, mergeLevelProgress, remainingAward, type LevelProgress } from './core';
 
 export const LEVEL_LAUNCH_PATH = 'levelsConfig/launch';
+
+export function activeLevelCutoff(
+  launch: FirebaseFirestore.DocumentSnapshot,
+  at: Date,
+): Timestamp | null {
+  const startsAt: unknown = launch.get('startsAt');
+  return launch.get('active') === true && startsAt instanceof Timestamp &&
+    at.getTime() >= startsAt.toMillis() ? startsAt : null;
+}
+
+async function canRecordProgress(tx: FirebaseFirestore.Transaction, uid: string): Promise<boolean> {
+  const [policy, access] = await Promise.all([
+    tx.get(db.doc('carCommunityPolicy/access')),
+    tx.get(db.doc(`carCommunityAccess/${uid}`)),
+  ]);
+  if (policy.get('enforceInitialized') === false) return true;
+  const data = access.data();
+  const keys = identityKeys(data);
+  const identities = keys.length
+    ? await tx.getAll(...keys.map((key) => db.doc(`carCommunityIdentityBlocks/${key}`)))
+    : [];
+  return !isCarCommunityRestricted(data, identities.map((snap) => snap.data() ?? {}));
+}
 
 interface Award {
   id: string;
@@ -33,12 +57,11 @@ export async function recordLevelActivity({
     : null;
 
   return db.runTransaction(async (tx) => {
-    const launch = await tx.get(launchRef);
-    const startsAt: unknown = launch.get('startsAt');
-    if (launch.get('active') !== true || !(startsAt instanceof Timestamp) ||
-        occurredAt.getTime() < startsAt.toMillis()) return 0;
+    const startsAt = activeLevelCutoff(await tx.get(launchRef), occurredAt);
+    if (!startsAt) return 0;
     const [user, snapshot] = await Promise.all([tx.get(userRef), tx.get(levelRef)]);
-    if (!user.exists || user.get('deleted') === true || user.get('suspended') === true) return 0;
+    if (!user.exists || user.get('deleted') === true || user.get('suspended') === true ||
+        !await canRecordProgress(tx, uid)) return 0;
     const previous = snapshot.data() ?? {};
     if (previous.launchCutoff != null &&
         (!(previous.launchCutoff instanceof Timestamp) || !previous.launchCutoff.isEqual(startsAt))) {
@@ -94,10 +117,8 @@ export async function prepareFriendshipMilestones(
   pair: readonly [string, string],
   now: Date,
 ): Promise<() => void> {
-  const launch = await tx.get(db.doc(LEVEL_LAUNCH_PATH));
-  const startsAt: unknown = launch.get('startsAt');
-  if (launch.get('active') !== true || !(startsAt instanceof Timestamp) ||
-      now.getTime() < startsAt.toMillis()) return () => {};
+  const startsAt = activeLevelCutoff(await tx.get(db.doc(LEVEL_LAUNCH_PATH)), now);
+  if (!startsAt) return () => {};
 
   const updates = await Promise.all(pair.map(async (uid, index) => {
     const userRef = db.doc(`users/${uid}`);
@@ -110,7 +131,8 @@ export async function prepareFriendshipMilestones(
     const current = snapshot.data() ?? {};
     const otherUid = pair[1 - index];
     if (!user.exists || user.get('deleted') === true || user.get('suspended') === true ||
-        current.fiveFriends === true || friends.docs.filter((friend) => friend.id !== otherUid).length < 4) {
+        current.fiveFriends === true || friends.docs.filter((friend) => friend.id !== otherUid).length < 4 ||
+        !await canRecordProgress(tx, uid)) {
       return undefined;
     }
     if (current.launchCutoff != null &&

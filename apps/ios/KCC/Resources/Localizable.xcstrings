@@ -17398,13 +17398,13 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Information om publicerade träffar och RSVP är gratis. Incheckning är gratis. Deltagarnamn kräver Plus eller Supporter."
+            "value": "Information om publicerade träffar, anmälan och incheckning är gratis. Deltagarnamn kräver Plus eller Supporter."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Published event details and RSVP are free. Check-in is free. Attendee names require Plus or Supporter."
+            "value": "Published event details, RSVP and check-in are free. Attendee names require Plus or Supporter."
           }
         }
       }
@@ -17415,7 +17415,7 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Information om publicerade träffar och RSVP är gratis för inloggade användare. Ditt konto kan inte komma åt den här träffen just nu."
+            "value": "Information om publicerade träffar och anmälan är gratis för inloggade användare. Ditt konto kan inte komma åt den här träffen just nu."
           }
         },
         "en": {
@@ -18248,13 +18248,13 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fullständig träffinformation och RSVP är gratis. Incheckning är gratis. Plus och Supporter låser upp deltagarnamn."
+            "value": "Fullständig träffinformation, anmälan och incheckning är gratis. Plus och Supporter låser upp deltagarnamn."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Full event details and RSVP are free. Check-in is free. Plus and Supporter unlock attendee names."
+            "value": "Full event details, RSVP and check-in are free. Plus and Supporter unlock attendee names."
           }
         }
       }
@@ -40399,13 +40399,13 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eventdetaljer, RSVP, sociala funktioner och körstatistik är gratis. Incheckning är gratis. Plus och Supporter ger deltagarnamn och partnernas medlemserbjudanden."
+            "value": "Träffinformation, anmälan, incheckning, sociala funktioner och körstatistik är gratis. Plus och Supporter ger deltagarnamn och partnernas medlemserbjudanden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Event details, RSVP, social features and driving statistics are free. Check-in is free. Plus and Supporter include attendee names and member partner offers."
+            "value": "Event details, RSVP, check-in, social features and driving statistics are free. Plus and Supporter include attendee names and member partner offers."
           }
         }
       }
@@ -40960,13 +40960,13 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Visar en liten krona på din profilbild när ditt Supporter-medlemskap är aktivt. Ditt val sparas även när medlemskapet upphör."
+            "value": "Visar Supporter-emblemet när medlemskapet är aktivt. Ditt val sparas även när medlemskapet upphör."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows a small crown on your profile picture while your Supporter membership is active. Your choice is saved even when your membership ends."
+            "value": "Shows the Supporter badge while your membership is active. Your choice is saved even when your membership ends."
           }
         }
       }
@@ -40977,13 +40977,13 @@
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Visa Supporter-krona"
+            "value": "Visa Supporter-emblem"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show Supporter crown"
+            "value": "Show Supporter badge"
           }
         }
       }

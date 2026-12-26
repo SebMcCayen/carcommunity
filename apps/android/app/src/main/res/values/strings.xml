@@ -34,8 +34,8 @@
     <string name="chatAdmin_pausedUntil">Ditt skrivande i publika chattar är pausat till %1$s.</string>
     <string name="clubBadge_accessibility">Klubb: %1$s</string>
     <string name="supporterBadge_accessibility">Supporter-krona</string>
-    <string name="supporterBadge_settingTitle">Visa Supporter-krona</string>
-    <string name="supporterBadge_settingBody">Visar en liten krona på din profilbild när ditt Supporter-medlemskap är aktivt. Ditt val sparas även när medlemskapet upphör.</string>
+    <string name="supporterBadge_settingTitle">Visa Supporter-emblem</string>
+    <string name="supporterBadge_settingBody">Visar Supporter-emblemet när medlemskapet är aktivt. Ditt val sparas även när medlemskapet upphör.</string>
     <string name="supporterBadge_saveFailed">Det gick inte att spara ditt val. Försök igen.</string>
     <string name="app_name">Kungsbacka Car Community</string>
     <string name="appUpdate_title">Ny version tillgänglig</string>
@@ -274,7 +274,7 @@
     <string name="subscription_teaserTitle">Medlemskap</string>
     <string name="subscription_teaserBody">Upptäck Plus-förmåner eller stötta communityn med Supporter.</string>
     <string name="subscription_memberMonthlyTitle">Månadsmedlemskap</string>
-    <string name="subscription_memberRequiredBody">Eventdetaljer, RSVP, sociala funktioner och körstatistik är gratis. Incheckning är gratis. Plus och Supporter ger deltagarnamn och partnernas medlemserbjudanden.</string>
+    <string name="subscription_memberRequiredBody">Träffinformation, anmälan, incheckning, sociala funktioner och körstatistik är gratis. Plus och Supporter ger deltagarnamn och partnernas medlemserbjudanden.</string>
     <string name="subscription_purchaseHandledExternally">Prenumerationer köps via App Store eller Google Play.</string>
     <string name="subscription_accessLimitedBySuspension">Din åtkomst kan begränsas vid avstängning eller regelbrott.</string>
     <string name="subscription_currentEntitlementMember">Du har ett aktivt medlemskap.</string>
@@ -401,11 +401,11 @@
     <string name="events_noPastBody">När en träff har varit hamnar den här, så att du kan gå tillbaka och titta på den.</string>
     <string name="events_completedBadge">Avslutad</string>
     <string name="events_memberRequiredTitle">Träffinformation är inte tillgänglig</string>
-    <string name="events_memberRequiredBody">Information om publicerade träffar och RSVP är gratis för inloggade användare. Ditt konto kan inte komma åt den här träffen just nu.</string>
-    <string name="events_memberGateBody">Information om publicerade träffar och RSVP är gratis. Incheckning är gratis. Deltagarnamn kräver Plus eller Supporter.</string>
+    <string name="events_memberRequiredBody">Information om publicerade träffar och anmälan är gratis för inloggade användare. Ditt konto kan inte komma åt den här träffen just nu.</string>
+    <string name="events_memberGateBody">Information om publicerade träffar, anmälan och incheckning är gratis. Deltagarnamn kräver Plus eller Supporter.</string>
     <string name="events_memberDetailPlaceholder">Beskrivning</string>
     <string name="events_upgradeDetailsTitle">Mer med Plus eller Supporter</string>
-    <string name="events_upgradeDetailsBody">Fullständig träffinformation och RSVP är gratis. Incheckning är gratis. Plus och Supporter låser upp deltagarnamn.</string>
+    <string name="events_upgradeDetailsBody">Fullständig träffinformation, anmälan och incheckning är gratis. Plus och Supporter låser upp deltagarnamn.</string>
     <string name="events_upgradeDetailsAction">Se Plus och Supporter</string>
     <string name="events_organizerLabel">Arrangör: %1$s</string>
     <string name="events_navigationPlaceholder">Navigering öppnas i Apple Maps eller Google Maps i en senare version.</string>

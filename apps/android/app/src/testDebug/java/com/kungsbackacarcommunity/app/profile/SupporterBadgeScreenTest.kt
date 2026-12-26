@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,7 +28,7 @@ class SupporterBadgeScreenTest {
     @get:Rule val compose = createComposeRule()
     private fun str(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
 
-    @Test fun ownPlaceholderCrownRespondsToPreferenceAndEligibility() {
+    @Test fun ownMembershipShieldRespondsToPreferenceAndEligibility() {
         val badge = mutableStateOf(SupporterBadge(eligible = true))
         compose.setContent {
             KccTheme {
@@ -37,14 +38,14 @@ class SupporterBadgeScreenTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription(str(R.string.supporterBadge_accessibility)).assertIsDisplayed()
+        compose.onNodeWithTag("membership_shield_supporter").assertIsDisplayed()
         compose.runOnIdle { badge.value = SupporterBadge(true, false) }
-        compose.onNodeWithContentDescription(str(R.string.supporterBadge_accessibility)).assertDoesNotExist()
+        compose.onNodeWithTag("membership_shield_supporter").assertDoesNotExist()
         compose.runOnIdle { badge.value = SupporterBadge(false, true) }
-        compose.onNodeWithContentDescription(str(R.string.supporterBadge_accessibility)).assertDoesNotExist()
+        compose.onNodeWithTag("membership_shield_supporter").assertDoesNotExist()
     }
 
-    @Test fun memberPlaceholderCrownUpdatesWithoutPrivateSubscriptionData() {
+    @Test fun memberMembershipShieldUpdatesWithoutPrivateSubscriptionData() {
         val badge = mutableStateOf(SupporterBadge(true))
         compose.setContent {
             KccTheme(darkTheme = true) {
@@ -56,9 +57,9 @@ class SupporterBadgeScreenTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription(str(R.string.supporterBadge_accessibility)).assertIsDisplayed()
+        compose.onNodeWithTag("membership_shield_supporter").assertIsDisplayed()
         compose.runOnIdle { badge.value = SupporterBadge() }
-        compose.onNodeWithContentDescription(str(R.string.supporterBadge_accessibility)).assertDoesNotExist()
+        compose.onNodeWithTag("membership_shield_supporter").assertDoesNotExist()
     }
 
     @Test fun settingsDefaultOnToggleFailureAndLoadingSemantics() {

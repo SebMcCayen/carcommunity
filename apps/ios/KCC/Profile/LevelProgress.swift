@@ -25,13 +25,6 @@ enum MembershipEmblem: String, Sendable {
         case .supporter: "showSupporterBadge"
         }
     }
-
-    var tint: Color {
-        switch self {
-        case .plus: KccTheme.secondary
-        case .supporter: KccTheme.driver
-        }
-    }
 }
 
 struct PublicLevelIdentity: Equatable, Sendable {

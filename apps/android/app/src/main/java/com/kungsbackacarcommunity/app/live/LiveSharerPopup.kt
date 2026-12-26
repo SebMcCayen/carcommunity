@@ -58,7 +58,7 @@ const val LIVE_SHARER_POPUP_TAG = "live_sharer_popup"
 const val LIVE_SHARER_POPUP_VISIT_TAG = "live_sharer_popup_visit"
 
 /**
- * The sharer's public Crown Points balance ("XP" in the UI), as the popup knows
+ * The sharer's public Crown Points balance, as the popup knows
  * it: [Loading] until the by-uid read settles, then [Loaded] with the balance
  * (0 when the member has no wallet or the read failed — the repository already
  * folds both into "absent", which this maps to 0). Pure so the tiny state

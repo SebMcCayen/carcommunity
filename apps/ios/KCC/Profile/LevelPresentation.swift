@@ -66,6 +66,7 @@ struct MembershipEmblemView: View {
     let membership: MembershipEmblem
     var showsText = false
     @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 14
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(spacing: 4) {
@@ -79,9 +80,17 @@ struct MembershipEmblemView: View {
             .fixedSize()
             if showsText { Text(verbatim: membership.rawValue).font(.caption.weight(.semibold)) }
         }
-        .foregroundStyle(membership.tint)
+        .foregroundStyle(tint)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: membership.rawValue))
+    }
+
+    private var tint: Color {
+        switch membership {
+        case .plus: return KccTheme.secondary
+        case .supporter:
+            return colorScheme == .dark ? KccPalette.crownGold : Color(red: 0.53, green: 0.35, blue: 0.08)
+        }
     }
 }
 
@@ -184,7 +193,7 @@ private struct LevelCelebrationView: View {
             }
         }
         .font(.headline.weight(.bold))
-        .foregroundStyle(level >= 10 ? KccTheme.driver : KccTheme.text)
+        .foregroundStyle(level >= 10 ? KccPalette.crownGold : KccTheme.text)
         .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
         .opacity(entered || reduceMotion ? 1 : 0)
         .scaleEffect(entered || reduceMotion ? 1 : 0.9)

@@ -34,8 +34,8 @@
     <string name="chatAdmin_pausedUntil">Your writing in public chats is paused until %1$s.</string>
     <string name="clubBadge_accessibility">Club: %1$s</string>
     <string name="supporterBadge_accessibility">Supporter crown</string>
-    <string name="supporterBadge_settingTitle">Show Supporter crown</string>
-    <string name="supporterBadge_settingBody">Shows a small crown on your profile picture while your Supporter membership is active. Your choice is saved even when your membership ends.</string>
+    <string name="supporterBadge_settingTitle">Show Supporter badge</string>
+    <string name="supporterBadge_settingBody">Shows the Supporter badge while your membership is active. Your choice is saved even when your membership ends.</string>
     <string name="supporterBadge_saveFailed">Could not save your choice. Please try again.</string>
     <string name="app_name">Kungsbacka Car Community</string>
     <string name="appUpdate_title">New version available</string>
@@ -274,7 +274,7 @@
     <string name="subscription_teaserTitle">Membership</string>
     <string name="subscription_teaserBody">Explore Plus benefits or support the community with Supporter.</string>
     <string name="subscription_memberMonthlyTitle">Monthly Membership</string>
-    <string name="subscription_memberRequiredBody">Event details, RSVP, social features and driving statistics are free. Check-in is free. Plus and Supporter include attendee names and member partner offers.</string>
+    <string name="subscription_memberRequiredBody">Event details, RSVP, check-in, social features and driving statistics are free. Plus and Supporter include attendee names and member partner offers.</string>
     <string name="subscription_purchaseHandledExternally">Subscriptions are purchased through the App Store or Google Play.</string>
     <string name="subscription_accessLimitedBySuspension">Your access may be restricted in the event of suspension or violations.</string>
     <string name="subscription_currentEntitlementMember">You have an active membership.</string>
@@ -402,10 +402,10 @@
     <string name="events_completedBadge">Held</string>
     <string name="events_memberRequiredTitle">Event information unavailable</string>
     <string name="events_memberRequiredBody">Published event details and RSVP are free for signed-in users. Your account cannot access this event right now.</string>
-    <string name="events_memberGateBody">Published event details and RSVP are free. Check-in is free. Attendee names require Plus or Supporter.</string>
+    <string name="events_memberGateBody">Published event details, RSVP and check-in are free. Attendee names require Plus or Supporter.</string>
     <string name="events_memberDetailPlaceholder">Description</string>
     <string name="events_upgradeDetailsTitle">More with Plus or Supporter</string>
-    <string name="events_upgradeDetailsBody">Full event details and RSVP are free. Check-in is free. Plus and Supporter unlock attendee names.</string>
+    <string name="events_upgradeDetailsBody">Full event details, RSVP and check-in are free. Plus and Supporter unlock attendee names.</string>
     <string name="events_upgradeDetailsAction">See Plus and Supporter</string>
     <string name="events_organizerLabel">Organizer: %1$s</string>
     <string name="events_navigationPlaceholder">Navigation will open in Apple Maps or Google Maps in a later version.</string>

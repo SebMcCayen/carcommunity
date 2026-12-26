@@ -2,12 +2,13 @@ import { HttpsError } from 'firebase-functions/v2/https';
 import { onCall } from '../access/callable';
 import { enforceDailyOpenRateLimit } from '../points/dailyOpen';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
-import { db } from '../firebase';
+import { adminStorage, db } from '../firebase';
 import { stockholmDayKey, readCount } from '../points/points-economy-core';
 import { MAX_INSTANCES_MEMBER, MAX_INSTANCES_TRIGGER, CPU_TRIGGER } from '../shared/instanceLimits';
 import { requireActiveActor } from '../shared/memberActor';
 import { legendProgress, qualifyingConvoyLeader } from './core';
-import { recordLevelActivity } from './progress';
+import { activeLevelCutoff, LEVEL_LAUNCH_PATH, recordLevelActivity } from './progress';
+import { hasStoredProfileImage, isProfileImagePath } from './profile-image';
 
 const trigger = {
   region: 'europe-west1',
@@ -54,13 +55,12 @@ export const onProfileWritten = onDocumentWritten(
     const before = event.data?.before.get('avatarPath');
     const after = event.data?.after.get('avatarPath');
     const occurredAt = event.data?.after.updateTime?.toDate();
-    if (before === after || typeof after !== 'string' || !after.startsWith(`profileImages/${uid}/`) ||
-        !occurredAt) return;
-    const profilePicture = true;
-    const first = typeof before !== 'string' || before.length === 0;
+    if (before === after || !isProfileImagePath(uid, after) || !occurredAt) return;
+    if (!activeLevelCutoff(await db.doc(LEVEL_LAUNCH_PATH).get(), occurredAt)) return;
+    if (!await hasStoredProfileImage(adminStorage.bucket(), after)) return;
     await recordLevelActivity({
-      uid, occurredAt, progress: { profilePicture },
-      award: first ? { id: 'first_picture', amount: 25, first: 'profilePicture' } : undefined,
+      uid, occurredAt, progress: { profilePicture: true },
+      award: { id: 'first_picture', amount: 25, first: 'profilePicture' },
     });
   },
 );
