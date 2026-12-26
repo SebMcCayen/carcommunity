@@ -43,8 +43,10 @@ internal class FirebaseLevels private constructor(
         awaitClose { registration.remove() }
     }
 
-    suspend fun recordDailyOpen() {
-        functions.getHttpsCallable("levels-recordDailyOpen").call(emptyMap<String, Any>()).await()
+    suspend fun recordDailyOpen(): Boolean {
+        val result = functions.getHttpsCallable("levels-recordDailyOpen")
+            .call(emptyMap<String, Any>()).await()
+        return (result.data as? Map<*, *>)?.get("active") == true
     }
 
     companion object {
@@ -67,8 +69,7 @@ internal fun rememberLevelProgress(uid: String): LevelProgress? {
             val day = LocalDate.now(ZoneId.of("Europe/Stockholm"))
             if (day != lastRecorded && FirebaseAuth.getInstance().currentUser?.uid == uid) {
                 try {
-                    repo.recordDailyOpen()
-                    lastRecorded = day
+                    if (repo.recordDailyOpen()) lastRecorded = day
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

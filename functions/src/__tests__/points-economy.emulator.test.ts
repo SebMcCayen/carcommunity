@@ -789,10 +789,12 @@ describe('Level XP daily opens', () => {
     const member = await createProvisionedUser('level-open');
     const config = adminDb.doc('levelsConfig/launch');
     try {
+      await signInAs(member);
+      await config.set({ startsAt: Timestamp.fromMillis(Date.now() + 60_000), active: true });
+      expect((await call('levels-recordDailyOpen', {})).data).toEqual({ awarded: 0, active: false });
       await config.set({ startsAt: Timestamp.fromMillis(Date.now() - 60_000), active: true });
       const ref = adminDb.doc(`levels/${member.uid}`);
       await ref.set({ xp: 10399, level: 9 });
-      await signInAs(member);
       await expect(call('levels-recordDailyOpen', { xp: 100 })).rejects.toMatchObject({
         code: 'functions/invalid-argument',
       });

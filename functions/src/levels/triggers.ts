@@ -29,10 +29,13 @@ export const recordDailyOpen = onCall({
     throw new HttpsError('invalid-argument', 'This operation takes no arguments.');
   }
   const occurredAt = new Date();
+  if (!activeLevelCutoff(await db.doc(LEVEL_LAUNCH_PATH).get(), occurredAt)) {
+    return { awarded: 0, active: false };
+  }
   await enforceDailyOpenRateLimit(uid, occurredAt.getTime(), 'levelDailyOpen');
   const day = stockholmDayKey(occurredAt);
   const awarded = await recordLevelActivity({ uid, occurredAt, award: { id: `open_${day}`, amount: 10 } });
-  return { awarded };
+  return { awarded, active: true };
 });
 
 export const onRideCreated = onDocumentCreated(
