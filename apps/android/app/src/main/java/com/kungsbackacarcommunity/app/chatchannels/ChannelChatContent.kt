@@ -978,7 +978,7 @@ internal fun ChannelMessageList(
     val layout = listState.layoutInfo
     val clearSpace = layout.viewportEndOffset - (layout.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0)
     if (!listState.isScrollInProgress && layout.totalItemsCount > 0 &&
-        clearSpace >= with(LocalDensity.current) { (56.dp * fontScale).roundToPx() }) {
+        clearSpace >= with(LocalDensity.current) { (78.dp * fontScale).roundToPx() }) {
         LevelCelebration(Modifier.align(Alignment.BottomCenter))
     }
     }

@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -42,24 +44,37 @@ import kotlinx.coroutines.delay
 
 internal data class PendingLevelCelebration(
     val level: Int,
-    val first: Boolean,
+    val starting: Boolean,
+    val summaryXp: Int?,
     val acknowledge: () -> Unit,
 )
 
 internal val LocalLevelCelebration = compositionLocalOf<PendingLevelCelebration?> { null }
 
 @Composable
-internal fun rememberLevelCelebration(uid: String, level: Int?, canShow: Boolean): PendingLevelCelebration? {
+internal fun rememberLevelCelebration(uid: String, progress: LevelProgress?, canShow: Boolean): PendingLevelCelebration? {
     val context = LocalContext.current.applicationContext
     val preferences = remember(context) { context.getSharedPreferences("level-celebration", Context.MODE_PRIVATE) }
     var seen by remember(preferences, uid) { mutableIntStateOf(preferences.getInt(uid, 0)) }
-    if (!canShow || level == null || level <= seen || level == 1) return null
-    return PendingLevelCelebration(level, first = seen == 0) {
-        if (level > seen) {
-            seen = level
-            preferences.edit().putInt(uid, level).apply()
+    val current = progress ?: return null
+    if (!canShow || !shouldCelebrate(seen, current.level, current.startLevel != null)) return null
+    val starting = seen == 0 && current.startLevel != null
+    val level = if (starting) current.startLevel ?: current.level else current.level
+    return PendingLevelCelebration(level, starting, current.startXp) {
+        if (current.level > seen) {
+            seen = current.level
+            preferences.edit().putInt(uid, current.level).apply()
         }
     }
+}
+
+internal fun shouldCelebrate(seenLevel: Int, level: Int, migrated: Boolean): Boolean =
+    level > seenLevel && (level > 1 || migrated)
+
+internal fun celebrationDuration(level: Int, starting: Boolean): Long = when {
+    starting || level == 50 -> 3000L
+    level % 10 == 0 -> 2000L
+    else -> 1000L
 }
 
 /** Mount only in space known to be clear of controls and messages. */
@@ -67,11 +82,7 @@ internal fun rememberLevelCelebration(uid: String, level: Int?, canShow: Boolean
 internal fun LevelCelebration(modifier: Modifier = Modifier) {
     val celebration = LocalLevelCelebration.current ?: return
     val level = celebration.level
-    val duration = when {
-        level == 50 -> 3000L
-        level % 10 == 0 -> 2000L
-        else -> 1000L
-    }
+    val duration = celebrationDuration(level, celebration.starting)
     val motion = ValueAnimator.areAnimatorsEnabled()
     val alpha = remember(level, motion) { Animatable(if (motion) 0f else 1f) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -98,11 +109,24 @@ internal fun LevelCelebration(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (level >= 10) CelebrationCrown(level)
+        val frame = levelFrameResource(level)
+        if (celebration.starting && frame != null) {
+            Image(painterResource(frame), contentDescription = null, modifier = Modifier.size(38.dp))
+        } else if (level >= 10) {
+            CelebrationCrown(level)
+        }
         Column {
-            if (celebration.first) Text(stringResource(R.string.levels_start), style = MaterialTheme.typography.labelSmall)
+            if (celebration.starting) Text(stringResource(R.string.levels_start), style = MaterialTheme.typography.labelSmall)
             LevelLabel(level)
-            if (level in 10..40 && level % 10 == 0) {
+            if (celebration.starting && level < LevelProgress.MAX_LEVEL) {
+                val remaining = LevelProgress.threshold(level + 1) - (celebration.summaryXp ?: 0)
+                val nextGoal = if (remaining > 0) {
+                    stringResource(R.string.levels_remaining, remaining, level + 1)
+                } else {
+                    stringResource(challengeTitle(level + 1))
+                }
+                Text(nextGoal, style = MaterialTheme.typography.labelSmall)
+            } else if (level in 10..40 && level % 10 == 0) {
                 Text(stringResource(challengeTitle(level)), style = MaterialTheme.typography.labelSmall)
             }
         }

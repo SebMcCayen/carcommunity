@@ -65,7 +65,7 @@ struct LevelNumber: View {
 struct MembershipEmblemView: View {
     let membership: MembershipEmblem
     var showsText = false
-    @ScaledMetric(relativeTo: .caption) private var size = 14.0
+    @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 14
 
     var body: some View {
         HStack(spacing: 4) {
@@ -126,10 +126,8 @@ struct LevelClubLine: View {
 }
 
 struct LevelCelebrationOffer: Sendable {
-    let level: Int
-    let startLevel: Bool
-    let progress: LevelProgress?
-    let finish: @MainActor @Sendable (Int) -> Void
+    let cue: LevelCelebrationCue
+    let finish: @MainActor @Sendable (LevelCelebrationCue) -> Void
 }
 
 private struct LevelCelebrationKey: EnvironmentKey {
@@ -148,13 +146,12 @@ struct LevelCelebrationSlot: View {
 
     var body: some View {
         if let offer {
-            LevelCelebrationView(level: offer.level, startLevel: offer.startLevel, progress: offer.progress)
-                .id(offer.level)
-                .task(id: offer.level) {
-                    let seconds = offer.startLevel || offer.level == 50 ? 3 : (offer.level.isMultiple(of: 10) ? 2 : 1)
-                    do { try await Task.sleep(for: .seconds(seconds)) }
+            LevelCelebrationView(level: offer.cue.level, startLevel: offer.cue.showsStartLevel)
+                .id(offer.cue)
+                .task(id: offer.cue) {
+                    do { try await Task.sleep(for: .seconds(offer.cue.duration)) }
                     catch { return }
-                    offer.finish(offer.level)
+                    offer.finish(offer.cue)
                 }
         }
     }
@@ -163,7 +160,6 @@ struct LevelCelebrationSlot: View {
 private struct LevelCelebrationView: View {
     let level: Int
     let startLevel: Bool
-    let progress: LevelProgress?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
 
@@ -177,7 +173,7 @@ private struct LevelCelebrationView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if startLevel { Text("levels.start").font(.caption) }
                 LevelNumber(level: level)
-                if startLevel, let next = progress?.next {
+                if startLevel, let next = LevelProgress.Milestone.allCases.first(where: { $0.rawValue > level }) {
                     Text(next.title).font(.caption2.weight(.semibold))
                 } else if level != 50, let milestone = LevelProgress.Milestone(rawValue: level) {
                     Text(milestone.title).font(.caption.weight(.semibold))
@@ -276,7 +272,7 @@ struct LevelProgressCard: View {
                 GeometryReader { geometry in
                     Capsule().fill(KccTheme.subtle)
                         .overlay(alignment: .leading) {
-                            Capsule().fill(KccTheme.driver).frame(width: geometry.size.width * childFraction)
+                            Capsule().fill(KccTheme.driver).frame(width: geometry.size.width * CGFloat(childFraction))
                         }
                 }
                 .frame(height: 7)

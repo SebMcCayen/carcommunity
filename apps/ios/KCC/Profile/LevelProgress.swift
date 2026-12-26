@@ -56,6 +56,26 @@ struct PublicLevelIdentity: Equatable, Sendable {
     }
 }
 
+struct LevelCelebrationCue: Hashable, Sendable {
+    let level: Int
+    let showsStartLevel: Bool
+
+    var duration: Int {
+        if showsStartLevel || level == 50 { return 3 }
+        return level.isMultiple(of: 10) ? 2 : 1
+    }
+
+    static func pending(
+        progress: LevelProgress, previousLevel: Int?, startSummarySeen: Bool
+    ) -> Self? {
+        if progress.wasMigrated && !startSummarySeen {
+            return Self(level: progress.startLevel ?? progress.level, showsStartLevel: true)
+        }
+        guard progress.level > max(previousLevel ?? 0, 1) else { return nil }
+        return Self(level: progress.level, showsStartLevel: false)
+    }
+}
+
 struct LevelProgress: Equatable, Sendable {
     enum Milestone: Int, CaseIterable, Identifiable, Sendable {
         case profile = 10, social = 20, event = 30, convoy = 40, legend = 50
@@ -83,6 +103,7 @@ struct LevelProgress: Equatable, Sendable {
     let level: Int
     let xp: Int
     let wasMigrated: Bool
+    let startLevel: Int?
     private let weekKey: String?
     private let awardedThisWeek: Int
     let profilePicture: Bool
@@ -101,6 +122,9 @@ struct LevelProgress: Equatable, Sendable {
         self.level = level
         self.xp = xp
         wasMigrated = fields["migratedAt"] is Timestamp
+        startLevel = (fields["startLevel"] as? Int).flatMap {
+            (1...LevelCurve.maximum).contains($0) ? $0 : nil
+        }
         weekKey = fields["weekKey"] as? String
         awardedThisWeek = min(200, max(0, fields["weekXp"] as? Int ?? 0))
         profilePicture = fields["profilePicture"] as? Bool == true

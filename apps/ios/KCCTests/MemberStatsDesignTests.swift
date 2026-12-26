@@ -1,3 +1,4 @@
+import FirebaseFirestore
 import SwiftUI
 import UIKit
 import XCTest
@@ -20,6 +21,42 @@ final class MemberStatsDesignTests: XCTestCase {
         for key in ["kronjagare_platina", "first_event", "unknown-synthetic-award"] {
             assertWrapping(MemberBadgeSummary(badge: Badge(key: key, fallbackName: longName, awardedAt: date)))
         }
+    }
+
+    func testLevelBlockedByFriendshipKeepsSavedXPAndStopsAtFullCurrentStep() throws {
+        let progress = try XCTUnwrap(LevelProgress([
+            "level": 19, "xp": 1_926, "fiveFriends": false, "wavesSent": 47
+        ]))
+        XCTAssertEqual(progress.next, .social)
+        XCTAssertEqual(progress.stepXP, 150)
+        XCTAssertEqual(progress.remainingXP, 0)
+        XCTAssertEqual(progress.savedXP, 676)
+        XCTAssertEqual(progress.requirements(for: .social).map(\.done), [false, true])
+        XCTAssertEqual(LevelCurve.threshold(for: 50), 10_400)
+    }
+
+    func testMigrationCanShowStartingLevelAfterLaterProgress() throws {
+        let progress = try XCTUnwrap(LevelProgress([
+            "level": 23, "xp": 1_926, "startLevel": 19, "migratedAt": Timestamp(date: date)
+        ]))
+        XCTAssertEqual(LevelCelebrationCue.pending(
+            progress: progress, previousLevel: 23, startSummarySeen: false
+        ), LevelCelebrationCue(level: 19, showsStartLevel: true))
+        XCTAssertNil(LevelCelebrationCue.pending(progress: progress, previousLevel: 23, startSummarySeen: true))
+        XCTAssertEqual(LevelCelebrationCue.pending(progress: progress, previousLevel: 19, startSummarySeen: true)?.duration, 1)
+        XCTAssertEqual(LevelCelebrationCue(level: 20, showsStartLevel: false).duration, 2)
+        XCTAssertEqual(LevelCelebrationCue(level: 50, showsStartLevel: false).duration, 3)
+    }
+
+    func testHiddenSupporterEmblemDoesNotBecomeAPlusEmblem() {
+        let identity = PublicLevelIdentity.fromMap([
+            "level": 50, "supporterBadgeEligible": true, "plusBadgeEligible": true,
+            "showSupporterBadge": false
+        ])
+        XCTAssertEqual(identity.level, 50)
+        XCTAssertEqual(identity.membership, .supporter)
+        XCTAssertFalse(identity.showsMembership)
+        XCTAssertNil(PublicLevelIdentity.fromMap(["level": 51]).level)
     }
 
     func testEarnedLockedAndUndatedBadgeTilesRemainReadable() {

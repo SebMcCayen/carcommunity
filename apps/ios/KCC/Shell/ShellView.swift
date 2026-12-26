@@ -127,8 +127,7 @@ struct ShellView: View {
     @State private var levelProgress: LevelProgress?
     @State private var levelAccount: String?
     @State private var lastKnownLevel: Int?
-    @State private var celebration: Int?
-    @State private var celebratingStartLevel = false
+    @State private var celebration: LevelCelebrationCue?
 
     @State private var startDrivingGarage: GarageCoordinator?
     @State private var convoyManagementCoordinator: ConvoyManagementCoordinator?
@@ -2161,21 +2160,19 @@ struct ShellView: View {
     private var levelAccessUid: String? { access.isRestricted ? nil : signedInUid }
 
     private var celebrationOffer: LevelCelebrationOffer? {
-        guard let uid = levelAccount, uid == levelAccessUid, let level = celebration,
+        guard let uid = levelAccount, uid == levelAccessUid, let celebration,
               scenePhase == .active, navigationDestination == nil,
               !updatePromptSuppressedForDriving else { return nil }
         return LevelCelebrationOffer(
-            level: level,
-            startLevel: celebratingStartLevel,
-            progress: levelProgress,
+            cue: celebration,
             finish: { finished in
-                guard levelAccount == uid, celebration == finished else { return }
-                UserDefaults.standard.set(finished, forKey: "levelCelebrationSeen.\(uid)")
-                if celebratingStartLevel {
+                guard levelAccount == uid, self.celebration == finished else { return }
+                let acknowledged = levelProgress?.level ?? finished.level
+                UserDefaults.standard.set(acknowledged, forKey: "levelCelebrationSeen.\(uid)")
+                if finished.showsStartLevel {
                     UserDefaults.standard.set(true, forKey: "levelStartSeen.\(uid)")
-                    celebratingStartLevel = false
                 }
-                celebration = nil
+                self.celebration = nil
             }
         )
     }
@@ -2193,12 +2190,13 @@ struct ShellView: View {
             guard !Task.isCancelled, levelAccount == uid else { return }
             levelProgress = update
             guard let update else { continue }
-            let needsStart = update.wasMigrated && !UserDefaults.standard.bool(forKey: "levelStartSeen.\(uid)")
-            if needsStart || update.level > (lastKnownLevel ?? 0) {
-                celebratingStartLevel = needsStart
-                if needsStart || update.level > 1 { celebration = update.level }
-                lastKnownLevel = update.level
+            if let cue = LevelCelebrationCue.pending(
+                progress: update, previousLevel: lastKnownLevel,
+                startSummarySeen: UserDefaults.standard.bool(forKey: "levelStartSeen.\(uid)")
+            ) {
+                celebration = cue
             }
+            lastKnownLevel = max(lastKnownLevel ?? 0, update.level)
         }
     }
 

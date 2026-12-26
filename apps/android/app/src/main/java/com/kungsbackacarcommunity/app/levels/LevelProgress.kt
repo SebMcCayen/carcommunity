@@ -17,7 +17,8 @@ data class LevelProgress(
     val convoysLed: Int,
     val silverCategories: Int,
     val goldCategories: Int,
-    val migrated: Boolean,
+    val startLevel: Int?,
+    val startXp: Int?,
 ) {
     val stepStart get() = threshold(level)
     val stepEnd get() = threshold((level + 1).coerceAtMost(MAX_LEVEL))
@@ -56,7 +57,8 @@ data class LevelProgress(
                 convoysLed = fields.count("convoysLed", 3),
                 silverCategories = fields.count("silverCategories", 3),
                 goldCategories = fields.count("goldCategories", 1),
-                migrated = fields["migratedAt"] != null,
+                startLevel = if (fields["migratedAt"] != null) publicLevel(fields["startLevel"]) ?: level else null,
+                startXp = if (fields["migratedAt"] != null) fields.count("startXp", MAX_XP) else null,
             )
         }
 

@@ -46,6 +46,13 @@ struct ChatScreen: View {
             .kccReadingSurface(pageBackground: true)
             .task { await coordinator?.start() }
             .toolbar {
+                if let coordinator {
+                    ToolbarItem(placement: .principal) {
+                        ChatSenderIdentityReader(senderUid: coordinator.otherUid) { profile in
+                            CompactChatIdentity(identity: profile?.levelIdentity, date: nil, name: titleText, alignment: .center)
+                        }
+                    }
+                }
                 if let onViewProfile {
                     ToolbarItem(placement: .primaryAction) {
                         Button(action: onViewProfile) {

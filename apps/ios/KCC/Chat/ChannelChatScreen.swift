@@ -360,7 +360,6 @@ struct MessageRow: View {
     let coordinator: ChannelChatCoordinator?
     let onViewProfile: ((String, String?) -> Void)?
     @Environment(\.chatReadingActive) private var readingActive
-    @State private var identity: PublicLevelIdentity?
 
     init(
         message: ChannelMessage,
@@ -392,14 +391,8 @@ struct MessageRow: View {
             .padding(.vertical, KccSpacing.s2)
             .frame(maxWidth: .infinity)
         } else {
-            ordinaryMessage.task(id: identityUid) {
-                identity = nil
-                guard let uid = identityUid, let repository = FirebaseUserProfileRepository.createIfAvailable() else { return }
-                for await update in repository.profileUpdates(uid: uid) {
-                    guard !Task.isCancelled else { return }
-                    if case .loaded(let profile) = update { identity = profile?.levelIdentity }
-                    else { identity = nil }
-                }
+            ChatSenderIdentityReader(senderUid: identityUid) { profile in
+                ordinaryMessage(identity: profile?.levelIdentity)
             }
         }
     }
@@ -410,17 +403,20 @@ struct MessageRow: View {
         return message.senderUid
     }
 
-    private var ordinaryMessage: some View {
+    private func ordinaryMessage(identity: PublicLevelIdentity?) -> some View {
         HStack(alignment: .top, spacing: 0) {
             if !isOwn {
                 if showSender {
-                    senderAvatar
+                    senderAvatar(identity: identity)
                 } else {
                     Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
                 }
             }
             VStack(alignment: isOwn ? .trailing : .leading, spacing: KccSpacing.s1) {
-                if showSender { senderHeader }
+                if showSender {
+                    CompactChatIdentity(identity: identity, date: message.createdAt, name: Text(verbatim: senderName),
+                                        alignment: isOwn ? .trailing : .leading, onOpenProfile: openProfile)
+                }
                 if let reply = message.replyTo {
                     Text(reply.textPreview)
                         .font(.footnote)
@@ -444,28 +440,6 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: isOwn ? .trailing : .leading)
     }
 
-    private var senderHeader: some View {
-        VStack(alignment: isOwn ? .trailing : .leading, spacing: 2) {
-            SocialFlow {
-                senderNameView
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(KccChatColors.readingAccent)
-                if let identity, let membership = identity.membership, identity.showsMembership {
-                    MembershipEmblemView(membership: membership)
-                }
-                if let level = identity?.level {
-                    LevelNumber(level: level).font(.caption2).foregroundStyle(KccTheme.secondary)
-                }
-                if let date = message.createdAt {
-                    Text(date, style: .time).font(.caption2).foregroundStyle(KccTheme.secondary)
-                }
-            }
-            if let club = identity?.club {
-                LevelClubLine(club: club, compact: true)
-            }
-        }
-    }
-
     private var senderName: String {
         message.senderDisplayName ?? String(localized: "chat.unknownAuthor")
     }
@@ -478,7 +452,7 @@ struct MessageRow: View {
     }
 
     @ViewBuilder
-    private var senderAvatar: some View {
+    private func senderAvatar(identity: PublicLevelIdentity?) -> some View {
         let avatar = ChannelSenderAvatar(avatarPath: message.senderAvatarPath, coordinator: coordinator)
             .modifier(RoyalRacingAvatarFrame(level: identity?.level, compact: true))
             .frame(width: 44, height: 44, alignment: .topLeading)

@@ -4056,7 +4056,7 @@ fun AuthenticatedApp(
             val markerTaps = remember(mapSurface) { MapMarkerTaps() }
             val levelCelebration = com.kungsbackacarcommunity.app.levels.rememberLevelCelebration(
                 uid = uid,
-                level = levelProgress?.level,
+                progress = levelProgress,
                 canShow = !isSharingUi && navDestination == null && !navSearchOpen && recordingState !is RecordingState.Recording,
             )
             CompositionLocalProvider(
