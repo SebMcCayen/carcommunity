@@ -37,7 +37,7 @@ class EventsChatTitleRouteTest {
             KccTheme {
                 EventsRoute(
                     repository = events, rsvpCoordinator = null, uid = "test-viewer",
-                    passesMemberGate = true, canViewAttendees = false, isPaidSubscriber = false,
+                    passesMemberGate = true, canViewAttendees = false,
                     chatRepository = chat, chatCoordinator = coordinator, chatEnabled = true,
                     groupDriveRepository = null, groupDriveCoordinator = null,
                     initialEventId = "test-event", onBack = {}, errorReporter = null,

@@ -6,7 +6,7 @@ struct RoyalRacingAvatarFrame: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         if let level, level >= 10, !compact {
-            content.scaleEffect(0.9)
+            content.scaleEffect(CGFloat(0.9))
                 .overlay {
                     Image(Self.frameName(level)).resizable().scaledToFit().accessibilityHidden(true)
                 }
@@ -196,7 +196,7 @@ private struct LevelCelebrationView: View {
         .foregroundStyle(level >= 10 ? KccPalette.crownGold : KccTheme.text)
         .shadow(color: .black.opacity(0.6), radius: 3, x: 0, y: 1)
         .opacity(entered || reduceMotion ? 1 : 0)
-        .scaleEffect(entered || reduceMotion ? 1 : 0.9)
+        .scaleEffect(entered || reduceMotion ? CGFloat(1) : CGFloat(0.9))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.23), value: entered)
         .onAppear { entered = true }
         .allowsHitTesting(false)
