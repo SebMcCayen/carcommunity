@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -51,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,6 +106,7 @@ import com.kungsbackacarcommunity.app.levels.ChatClubLine
 import com.kungsbackacarcommunity.app.levels.ChatMemberLevel
 import com.kungsbackacarcommunity.app.levels.LevelAvatarFrame
 import com.kungsbackacarcommunity.app.levels.LevelCelebration
+import com.kungsbackacarcommunity.app.levels.LocalLevelCelebration
 import com.kungsbackacarcommunity.app.levels.rememberSenderBadges
 import com.kungsbackacarcommunity.app.media.rememberStorageImageUrl
 import com.kungsbackacarcommunity.app.moderation.BlockConfirmDialog
@@ -973,15 +977,26 @@ internal fun ChannelMessageList(
             }
         }
     }
-    // Only animate in unused space. A full thread waits until a safe surface
-    // becomes available; the list, composer, and their focus never move.
-    val layout = listState.layoutInfo
-    val clearSpace = layout.viewportEndOffset - (layout.visibleItemsInfo.lastOrNull()?.let { it.offset + it.size } ?: 0)
-    if (!listState.isScrollInProgress && layout.totalItemsCount > 0 &&
-        clearSpace >= with(LocalDensity.current) { (78.dp * fontScale).roundToPx() }) {
-        LevelCelebration(Modifier.align(Alignment.BottomCenter))
+        CelebrateInMessageGap(listState, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+@Composable
+private fun CelebrateInMessageGap(listState: LazyListState, modifier: Modifier) {
+    if (LocalLevelCelebration.current == null) return
+
+    val requiredGap = with(LocalDensity.current) { (78.dp * fontScale).roundToPx() }
+    // Lazy list layout info changes on each measure. Only invalidate the
+    // overlay when the amount of free space crosses the visibility threshold.
+    val hasSpace by remember(listState, requiredGap) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()
+            last != null && !listState.isScrollInProgress &&
+                layout.viewportEndOffset - (last.offset + last.size) >= requiredGap
+        }
     }
+    if (hasSpace) LevelCelebration(modifier)
 }
 
 @Composable
