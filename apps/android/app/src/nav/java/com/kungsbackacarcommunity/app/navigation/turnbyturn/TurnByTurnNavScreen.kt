@@ -1,7 +1,9 @@
 package com.kungsbackacarcommunity.app.navigation.turnbyturn
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -66,7 +68,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.kungsbackacarcommunity.app.R
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import com.kungsbackacarcommunity.app.design.KccRadius
 import com.kungsbackacarcommunity.app.design.KccSpacing
 import com.kungsbackacarcommunity.app.design.LocalKccMapColors
@@ -81,8 +82,6 @@ import com.kungsbackacarcommunity.app.incidents.IncidentTypePickerDialog
 import com.kungsbackacarcommunity.app.incidents.LocalIncidentAgeFilterController
 import com.kungsbackacarcommunity.app.incidents.ReportLocation
 import com.kungsbackacarcommunity.app.location.LastKnownLocationStore
-import com.kungsbackacarcommunity.app.location.foregroundLocationPermissions
-import com.kungsbackacarcommunity.app.location.hasFineLocationPermission
 import com.kungsbackacarcommunity.app.map.LocalMapZoomController
 import com.kungsbackacarcommunity.app.map.MapMarkerStyle
 import com.kungsbackacarcommunity.app.navigation.LatLng
@@ -410,23 +409,21 @@ fun TurnByTurnNavScreen(
         return
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var hasPermission by remember(context) { mutableStateOf(hasFineLocationPermission(context)) }
-    DisposableEffect(context, lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasPermission = hasFineLocationPermission(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    // Runtime fine-location permission guard: no session until granted.
+    var hasPermission by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_FINE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED,
+        )
     }
     val permissionLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            hasPermission = hasFineLocationPermission(context)
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            hasPermission = granted
         }
     LaunchedEffect(hasPermission) {
-        if (!hasPermission) permissionLauncher.launch(foregroundLocationPermissions())
+        if (!hasPermission) permissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
     }
     if (!hasPermission) {
         NavMessagePanel(
@@ -476,6 +473,7 @@ fun TurnByTurnNavScreen(
                 applyCompactStyling()
             }
         }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     // The engine is remembered on (mapView, maneuverView, health) and must STAY
     // that way — adding the lifecycle owner as a key would tear down and rebuild
@@ -625,12 +623,7 @@ fun TurnByTurnNavScreen(
         // recover into a working session, whereas an early return would disable
         // navigation for the lifetime of this composition.
         runCatching { MapboxNavigationApp.registerObserver(observer) }
-        val resumeObserver = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) engine.startTripWhenEligible()
-        }
-        lifecycleOwner.lifecycle.addObserver(resumeObserver)
         onDispose {
-            lifecycleOwner.lifecycle.removeObserver(resumeObserver)
             // Order matters: detach the app FIRST so this lifecycle owner leaving
             // fires the observer's onDetached → TurnByTurnEngine.detach() (which
             // unregisters the route/location/progress observers AND stops the trip
@@ -2218,8 +2211,8 @@ private class TurnByTurnEngine(
         }
 
     private var mapboxNavigation: MapboxNavigation? = null
-    private var tripSessionStarted = false
 
+    @SuppressLint("MissingPermission")
     fun attach(mapboxNavigation: MapboxNavigation) {
         this.mapboxNavigation = mapboxNavigation
         mapboxNavigation.registerRoutesObserver(routesObserver)
@@ -2229,29 +2222,10 @@ private class TurnByTurnEngine(
         // indicator. getRerouteController() is null-safe: if no controller is set
         // the indicator simply never shows, but the SDK's built-in reroute still runs.
         mapboxNavigation.getRerouteController()?.registerRerouteStateObserver(rerouteStateObserver)
-        startTripWhenEligible()
+        // Real GPS trip session (permission is guarded by the caller).
+        mapboxNavigation.startTripSession()
         // If we already have an origin, request the route immediately.
         origin?.let { requestRoute(Point.fromLngLat(it.longitude, it.latitude)) }
-    }
-
-    @SuppressLint("MissingPermission")
-    fun startTripWhenEligible() {
-        val navigation = mapboxNavigation ?: return
-        // SDK attachment can happen before the Activity resumes. A running
-        // trip keeps the SDK foreground service through Home and screen lock.
-        if (tripSessionStarted || !isForeground() || !hasFineLocationPermission(context)) return
-        try {
-            navigation.startTripSession()
-            tripSessionStarted = true
-        } catch (_: SecurityException) {
-            // The grant may change between the check and the synchronous SDK
-            // call. Keep the screen attached so an eligible resume can retry.
-            health.report(
-                kind = FeatureHealthKind.NavSessionInitFailed,
-                foreground = isForeground(),
-                surfaceShown = true,
-            )
-        }
     }
 
     fun detach(mapboxNavigation: MapboxNavigation) {
@@ -2270,12 +2244,11 @@ private class TurnByTurnEngine(
         // would keep the destination pill suppressed on a screen that is no
         // longer guiding — the pill is hidden while navigating, not for good.
         progressFlow.value = null
-        // Stop the live GPS trip session so
+        // Mirror attach()'s startTripSession(): stop the live GPS trip session so
         // exiting the screen ends location updates instead of leaving them running
         // (battery/GPS drain). stopTripSession() is a safe no-op if not started, so
         // detach() stays idempotent.
         runCatching { mapboxNavigation.stopTripSession() }
-        tripSessionStarted = false
         this.mapboxNavigation = null
     }
 
