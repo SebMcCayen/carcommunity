@@ -368,6 +368,7 @@ android {
         // native emulator; no duplicated protocol fixture or assertion set.
         getByName("testDebug").kotlin.directories.add("src/sharedDebugTest/java")
         getByName("androidTest").kotlin.directories.add("src/sharedDebugTest/java")
+        if (navSdkEnabled) getByName("androidTest").kotlin.directories.add("src/navAndroidTest/java")
         getByName("main") {
             kotlin.directories.add(if (navSdkEnabled) "src/nav/java" else "src/noNav/java")
         }

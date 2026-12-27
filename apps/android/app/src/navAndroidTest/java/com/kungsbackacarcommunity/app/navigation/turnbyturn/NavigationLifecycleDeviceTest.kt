@@ -1,0 +1,210 @@
+package com.kungsbackacarcommunity.app.navigation.turnbyturn
+
+import android.Manifest
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.UiDevice
+import com.google.firebase.FirebaseApp
+import com.kungsbackacarcommunity.app.BuildConfig
+import com.kungsbackacarcommunity.app.R
+import com.kungsbackacarcommunity.app.design.KccTheme
+import com.kungsbackacarcommunity.app.navigation.LatLng
+import com.kungsbackacarcommunity.app.navigation.PolylineCodec
+import com.mapbox.navigation.core.lifecycle.MapboxNavigationApp
+import com.mapbox.navigation.core.trip.session.RouteProgressObserver
+import java.io.File
+import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class NavigationLifecycleDeviceTest {
+    private val compose = createAndroidComposeRule<ComponentActivity>()
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val device get() = UiDevice.getInstance(instrumentation)
+    private val power get() = instrumentation.targetContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val origin = LatLng(longitude = -122.41926, latitude = 37.77734)
+    private val destination = LatLng(longitude = -122.41142, latitude = 37.78590)
+    private val active = mutableStateOf(false)
+
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(
+        GrantPermissionRule.grant(
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ),
+    ).around(compose)
+
+    @Test
+    fun guidanceContinuesAtHomeAndWithScreenLocked() {
+        host()
+        val progress = AtomicReference<Float>()
+        val observer = RouteProgressObserver { routeProgress -> progress.set(routeProgress.distanceRemaining) }
+        try {
+            activate()
+            awaitService()
+            val route = AtomicReference<List<LatLng>>()
+            waitFor("Mapbox Directions response", 40_000) {
+                instrumentation.runOnMainSync {
+                    MapboxNavigationApp.current()?.getNavigationRoutes()?.firstOrNull()
+                        ?.directionsRoute?.geometry()?.let { route.set(PolylineCodec.decode(it)) }
+                }
+                (route.get()?.size ?: 0) > 15
+            }
+            val path = requireNotNull(route.get())
+            val nav = requireNotNull(MapboxNavigationApp.current())
+            instrumentation.runOnMainSync { nav.registerRouteProgressObserver(observer) }
+            val first = advance(path, 0, path.lastIndex / 8, progress)
+            assertTrue(first > 100)
+            capture("01-guidance")
+            assertTrue(device.pressHome())
+            waitFor("Activity stopped at Home") { lifecycleState() == Lifecycle.State.CREATED }
+            assertEquals(true, foregroundService())
+            val home = advance(path, path.lastIndex / 8, path.lastIndex / 2, progress)
+            assertTrue("Route progress must advance at Home", home < first - 30)
+            assertEquals(true, foregroundService())
+
+            device.sleep()
+            waitFor("Display goes to sleep") { !power.isInteractive }
+            val locked = advance(path, path.lastIndex / 2, path.lastIndex * 3 / 4, progress)
+            assertFalse(power.isInteractive)
+            assertTrue("Route progress must advance with display asleep", locked < home - 30)
+            assertEquals(true, foregroundService())
+
+            device.wakeUp()
+            shell("wm dismiss-keyguard")
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            assertEquals(true, foregroundService())
+            assertTrue("Returning should keep the same SDK instance", nav === MapboxNavigationApp.current())
+            capture("02-guidance-resumed")
+            Log.i("KccNavigationQA", "Same session advanced in foreground, at Home and with display off")
+            compose.runOnIdle { active.value = false }
+            waitFor("Navigation service to stop on exit") { !foregroundService() }
+        } finally {
+            if (!power.isInteractive) device.wakeUp()
+            removeMockProviders()
+        }
+    }
+
+    @Test
+    fun quickHomeDuringStartupCanResumeGuidance() {
+        host()
+        try {
+            repeat(3) {
+                activate()
+                assertTrue(device.pressHome())
+                waitFor("Activity stopped at Home") { lifecycleState() == Lifecycle.State.CREATED }
+                SystemClock.sleep(600)
+                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                awaitService()
+                compose.runOnIdle { active.value = false }
+                waitFor("Navigation service to stop before retry") { !foregroundService() }
+            }
+        } finally {
+            removeMockProviders()
+        }
+    }
+
+    private fun host() {
+        assertTrue("Nav-enabled variant required", BuildConfig.NAV_SDK_ENABLED)
+        val context = instrumentation.targetContext
+        assertTrue("Mapbox runtime configuration required", context.getString(R.string.mapbox_access_token).isNotBlank())
+        assertTrue("Config-less build required", FirebaseApp.getApps(context).isEmpty())
+        for (provider in listOf("gps", "fused")) {
+            shell("cmd location providers add-test-provider $provider --requiresSatellite --supportsSpeed --supportsBearing")
+            shell("cmd location providers set-test-provider-enabled $provider true")
+        }
+        mockFix(origin)
+        compose.setContent {
+            KccTheme(darkTheme = false) {
+                if (active.value) {
+                    TurnByTurnNavScreen(origin, destination, "Navigation lifecycle test", { active.value = false }, { _, _ -> })
+                } else {
+                    Button(onClick = { active.value = true }) { Text("Start route") }
+                }
+            }
+        }
+    }
+
+    private fun activate() = compose.onNodeWithText("Start route").performClick()
+
+    private fun advance(path: List<LatLng>, from: Int, to: Int, progress: AtomicReference<Float>): Float {
+        val step = ((to - from) / 12).coerceAtLeast(1)
+        for (i in from..to step step) {
+            mockFix(path[i])
+            SystemClock.sleep(650)
+        }
+        repeat(3) {
+            mockFix(path[to])
+            SystemClock.sleep(800)
+        }
+        return requireNotNull(progress.get()) { "Waiting for Mapbox route progress" }
+    }
+
+    private fun mockFix(point: LatLng) {
+        for (provider in listOf("gps", "fused")) {
+            shell("cmd location providers set-test-provider-location $provider --location ${point.latitude},${point.longitude} --accuracy 4")
+        }
+    }
+
+    private fun removeMockProviders() {
+        for (provider in listOf("gps", "fused")) shell("cmd location providers remove-test-provider $provider")
+    }
+
+    private fun awaitService() = waitFor("Mapbox location service at foreground priority", 30_000) { foregroundService() }
+
+    private fun foregroundService(): Boolean {
+        val packageName = instrumentation.targetContext.packageName
+        val services = shell("dumpsys activity services $packageName")
+        val service = services.split("ServiceRecord{").firstOrNull { "NavigationNotificationService" in it }
+        return service?.contains("isForeground=true") == true
+    }
+
+    private fun lifecycleState(): Lifecycle.State {
+        var state = Lifecycle.State.DESTROYED
+        instrumentation.runOnMainSync { state = compose.activity.lifecycle.currentState }
+        return state
+    }
+
+    private fun waitFor(description: String, timeout: Long = 10_000, matches: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeout
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (matches()) return
+            SystemClock.sleep(250)
+        }
+        assertTrue(description, matches())
+    }
+
+    private fun capture(name: String) {
+        device.waitForIdle()
+        val directory = File(instrumentation.targetContext.getExternalFilesDir(null), "navigation-qa").apply { mkdirs() }
+        val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+        File(directory, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+    }
+
+    private fun shell(command: String): String {
+        val descriptor = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
+    }
+}

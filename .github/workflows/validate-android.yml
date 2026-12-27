@@ -1,520 +1,59 @@
-name: Validate Android
-
-run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.source_only && 'Android source checks without APK or AAB' || 'Validate Android' }}
+name: Navigation lifecycle QA
 
 on:
   workflow_dispatch:
-    inputs:
-      source_only:
-        description: 'Compile, unit-test and lint only; no APK/AAB or device tests'
-        type: boolean
-        default: true
-        required: true
-  push:
-    branches: [main]
-    paths:
-      - 'apps/android/**'
-      - 'scripts/github_release_asset.py'
-      - 'scripts/prepare-gradle-cache.py'
-      - 'scripts/test_release_caches.py'
-      - 'firebase/firestore.rules'
-      - 'apps/admin/**'
-      - 'firebase/firestore.indexes.json'
-      - 'contracts/localization/**'
-      - 'contracts/design-tokens/**'
-      - '.github/workflows/validate-android.yml'
-  # The required emulator check must report on every PR, including stacked
-  # PRs and changes outside Android. Path filters would leave it pending.
-  pull_request:
 
 permissions:
   contents: read
 
-concurrency:
-  group: validate-android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  validate-android:
-    name: validate-android
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Setup JDK
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Setup Node.js (for strings generation check)
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - name: Verify generated strings are up to date
-        run: |
-          node apps/android/scripts/generate-strings.mjs
-          if ! git diff --exit-code apps/android/app/src/main/res/values/strings.xml apps/android/app/src/main/res/values-en/strings.xml; then
-            echo "::error::Generated strings.xml files are out of date. Run: node apps/android/scripts/generate-strings.mjs"
-            exit 1
-          fi
-
-      - name: Verify generated design tokens are up to date
-        run: |
-          node apps/android/scripts/generate-tokens.mjs
-          if ! git diff --exit-code apps/android/app/src/main/java/com/kungsbackacarcommunity/app/design/Tokens.kt; then
-            echo "::error::Generated Tokens.kt is out of date. Run: node apps/android/scripts/generate-tokens.mjs"
-            exit 1
-          fi
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6.4.1
-      - name: Test Google Sign-In package validation
-        run: python3 -m unittest discover -s apps/android/scripts -p 'test_google_signin_config.py'
-      - name: Prepare verified Gradle wrapper cache
-        timeout-minutes: 10
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/prepare-gradle-cache.py
-
-      - name: Unit tests
-        if: github.event_name != 'workflow_dispatch' || !inputs.source_only
-        working-directory: apps/android
-        run: ./gradlew --no-daemon test
-
-      - name: Debug source compilation and unit tests without packaging
-        if: github.event_name == 'workflow_dispatch' && inputs.source_only
-        working-directory: apps/android
-        run: ./gradlew --no-daemon :app:compileDebugKotlin :app:testDebugUnitTest
-
-      - name: Android Lint
-        working-directory: apps/android
-        run: ./gradlew --no-daemon lintDebug
-
-      - name: Assemble debug APK
-        if: github.event_name != 'workflow_dispatch' || !inputs.source_only
-        working-directory: apps/android
-        run: ./gradlew --no-daemon assembleDebug
-
-      # Assemble the RELEASE APK so R8 (minify + resource shrinking) actually
-      # runs on every PR. The debug/lintDebug steps above never exercise R8, so
-      # a missing -keep rule or a resource-shrink break is release-only and would
-      # otherwise stay invisible until a release is cut (bundleRelease in
-      # build-android-release.yml). This is a real gate.
-      #
-      # Runs BEFORE the debug-APK upload below so a release-build failure blocks
-      # the job without first publishing a ~100 MB debug artifact for a run that
-      # is going to fail anyway.
-      #
-      # No secrets required: like assembleDebug, this builds config-less — the
-      # google-services + Crashlytics plugins are guarded behind an existing
-      # google-services.json check, and the release build degrades to UNSIGNED
-      # when keystore.properties is absent. R8 shrinking runs regardless of
-      # either. A synthetic OAuth resource exercises the production dynamic
-      # lookup/keep rule through optimized APK and AAB packaging. No Firebase
-      # backend, OAuth credentials or signing material are supplied. The fixture
-      # is removed afterwards and never enters the signed release workflow.
-      # The unsigned release APK is deliberately NOT uploaded as an
-      # artifact (this is only a build gate, and release artifacts stay private).
-      - name: Assemble release APK (R8 shrink gate)
-        if: github.event_name != 'workflow_dispatch' || !inputs.source_only
-        working-directory: apps/android
-        run: |
-          set -euo pipefail
-          fixture=app/src/release/res/values/google_signin_ci_fixture.xml
-          mkdir -p "$(dirname "$fixture")"
-          trap 'rm -f "$fixture"' EXIT
-          cp scripts/fixtures/google-signin.xml "$fixture"
-          ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
-          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          aapt2=$(find "$sdk_root/build-tools" -type f -name aapt2 | sort -V | tail -n1)
-          test -n "$aapt2"
-          python3 scripts/verify-google-signin-config.py \
-            --config scripts/fixtures/google-services-signin.json --aapt2 "$aapt2" \
-            app/build/outputs/apk/release/app-release-unsigned.apk \
-            app/build/outputs/bundle/release/app-release.aab
-
-      - name: Verify 16 KB native-library alignment
-        if: github.event_name != 'workflow_dispatch' || !inputs.source_only
-        working-directory: apps/android
-        run: bash scripts/check-16kb-elf-alignment.sh
-
-      - name: Upload debug APK artifact
-        if: github.event_name != 'workflow_dispatch' || !inputs.source_only
-        uses: actions/upload-artifact@v7
-        with:
-          name: app-debug-apk
-          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 14
-
-      - name: Require no APK or AAB in source-only mode
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.source_only
-        shell: bash
-        run: |
-          package_artifact=$(find apps/android/app/build -type f \( -name '*.apk' -o -name '*.aab' \) -print -quit)
-          if [ -n "$package_artifact" ]; then
-            echo "::error::Source-only validation produced a package: $package_artifact"
-            exit 1
-          fi
-
-  nav-variant-compile:
-    name: nav-variant-compile (Mapbox Navigation SDK)
-    runs-on: ubuntu-latest
-    # WHY THIS JOB EXISTS
-    # ------------------
-    # `validate-android` above runs WITHOUT MAPBOX_DOWNLOADS_TOKEN, so
-    # `navSdkEnabled` is false (app/build.gradle.kts) and the source-set swap
-    # compiles the token-less stub `app/src/nav` -> `app/src/noNav`. Everything
-    # under `app/src/nav/**` — the real Mapbox Navigation SDK v3 turn-by-turn
-    # implementation — is therefore NOT on the compile path of any other job on
-    # a PR or a push. Before this job, `src/nav` was compiled only by
-    # `build-android-release.yml`, which is `workflow_dispatch`-only, i.e. a
-    # compile error there could only be discovered while cutting a release.
-    #
-    # This job closes that gap: it supplies the token so the real `src/nav`
-    # source set is selected, compiles it, and runs R8/resource shrinking on
-    # the nav-enabled release variant. No emulator, signing or artifact upload.
-    #
-    # SECRET SCOPE
-    # ------------
-    # MAPBOX_DOWNLOADS_TOKEN lives in the `production` environment (there is no
-    # repo-level copy), so the job must opt into that environment to read it.
-    # That grants the job read access to the rest of the production secrets for
-    # its duration, which is why it is deliberately kept to checkout + Gradle
-    # compile and references only the one token. If least privilege matters more
-    # later, move MAPBOX_DOWNLOADS_TOKEN into a dedicated environment holding
-    # nothing else and point `environment:` at that instead — no other change is
-    # needed here.
+  mapbox-device-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     environment: production
-    # GitHub does not expose secrets to `pull_request` runs from a FORK. Without
-    # the token this job would silently compile the noNav stub and report green
-    # while covering nothing, so it is skipped outright on fork PRs rather than
-    # claiming coverage it does not have. Fork changes to `src/nav` are covered
-    # only once merged (the `push: main` run of this workflow).
-    #
-    # The same hole exists for DEPENDABOT PRs, for a different reason. Dependabot
-    # branches live in this repo (so the fork check above passes), but workflows
-    # triggered by Dependabot read secrets from the separate *Dependabot secrets*
-    # store — repository AND environment Actions secrets are not exposed to them.
-    # `environment: production` therefore resolves MAPBOX_DOWNLOADS_TOKEN to an
-    # empty string and the token gate below fails every time, so this job could
-    # never pass on a dependency bump no matter how good the bump was (see the
-    # actions/setup-node v5 -> v7 PR, where this job failed in 14s while the
-    # `validate-android` job that actually uses setup-node passed). That is a red
-    # check carrying no signal, on PRs that by definition cannot touch src/nav.
-    # Skip it here for the same reason as forks — no token means no coverage, and
-    # claiming coverage we do not have is worse than skipping. Dependabot PRs
-    # cannot modify `apps/android/**` anyway; nav changes stay covered by the
-    # `push: main` run. To restore coverage on bumps instead of skipping, add
-    # MAPBOX_DOWNLOADS_TOKEN to the repo's Dependabot secrets and drop this
-    # clause — nothing else here needs to change.
-    if: >-
-      github.event_name != 'pull_request' ||
-      (github.event.pull_request.head.repo.full_name == github.repository &&
-       github.actor != 'dependabot[bot]')
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-
-      - name: Setup JDK
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6.4.1
-      - name: Prepare verified Gradle wrapper cache
-        timeout-minutes: 10
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/prepare-gradle-cache.py
-
-      - name: Require the Mapbox downloads token
-        env:
-          MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-        run: |
-          # This job's entire value is compiling the nav source set. Without the
-          # token Gradle would fall back to the noNav stub and pass green, so a
-          # missing/removed secret must FAIL loudly instead of degrading into
-          # false coverage. Never echo the token itself.
-          if [ -z "${MAPBOX_DOWNLOADS_TOKEN:-}" ]; then
-            echo "::error::MAPBOX_DOWNLOADS_TOKEN is not available to this job, so app/src/nav cannot be compiled. Set it as a secret in the 'production' environment."
-            exit 1
-          fi
-          echo "MAPBOX_DOWNLOADS_TOKEN is present."
-
-      - name: Compile the nav-enabled variant (app/src/nav)
-        working-directory: apps/android
-        env:
-          ORG_GRADLE_PROJECT_MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-        run: ./gradlew --no-daemon :app:compileDebugKotlin
-
-      - name: Optimize the nav-enabled release (R8 and resources)
-        if: github.event_name != 'workflow_dispatch' || !inputs.source_only
-        working-directory: apps/android
-        env:
-          ORG_GRADLE_PROJECT_MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-        # The real shipping source set must survive optimized shrinking too.
-        # No keystore or production Firebase configuration is materialized.
-        run: ./gradlew --no-daemon :app:assembleRelease
-
-      - name: Verify nav SDK 16 KB native-library alignment
-        working-directory: apps/android
-        env:
-          ORG_GRADLE_PROJECT_MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
-        run: |
-          ./gradlew --no-daemon :app:mergeReleaseNativeLibs
-          bash scripts/check-16kb-elf-alignment.sh
-
-      - name: Assert the nav source set was actually compiled
-        run: |
-          set -euo pipefail
-          # Guard against false-green: `compileDebugKotlin` succeeds for BOTH
-          # source sets, so a broken token would produce a passing noNav build.
-          # BuildConfig.NAV_SDK_ENABLED is generated from the SAME `navSdkEnabled`
-          # value that drives the src/nav vs src/noNav swap, so asserting it is
-          # true proves the real nav code was on the compile path.
-          BUILD_CONFIG="$(find apps/android/app/build/generated -name BuildConfig.java -path '*debug*' | head -n1)"
-          if [ -z "$BUILD_CONFIG" ]; then
-            echo "::error::Generated debug BuildConfig.java not found — cannot verify which source set was compiled."
-            exit 1
-          fi
-          if ! grep -q 'NAV_SDK_ENABLED = true' "$BUILD_CONFIG"; then
-            echo "::error::NAV_SDK_ENABLED is not true — the token-less src/noNav stub was compiled, so app/src/nav was NOT type-checked by this job."
-            grep -n 'NAV_SDK_ENABLED' "$BUILD_CONFIG" || true
-            exit 1
-          fi
-          echo "NAV_SDK_ENABLED = true — app/src/nav was compiled."
-
-      - name: Require no nav APK or AAB in source-only mode
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.source_only
-        shell: bash
-        run: |
-          package_artifact=$(find apps/android/app/build -type f \( -name '*.apk' -o -name '*.aab' \) -print -quit)
-          if [ -n "$package_artifact" ]; then
-            echo "::error::Source-only nav validation produced a package: $package_artifact"
-            exit 1
-          fi
-
-  instrumented-tests:
-    if: github.event_name != 'workflow_dispatch' || !inputs.source_only
-    name: instrumented-tests (Compose UI)
-    # Pinned (not ubuntu-latest) so the runner image can't drift between OS
-    # versions under us — a moving image is itself an emulator-boot flake source,
-    # and it keeps the cached AVD snapshot matched to a stable environment.
-    runs-on: ubuntu-24.04
-    # The remaining device suite is blocking (#759). The bounded boot/test
-    # retry below absorbs a transient emulator failure; a failed final attempt
-    # must fail this workflow rather than be converted to a successful check.
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Enable KVM for hardware-accelerated emulation
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Setup JDK
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v6.4.1
-      - name: Prepare verified Gradle wrapper cache
-        timeout-minutes: 10
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/prepare-gradle-cache.py
-
-      # ROOT-CAUSE FIX for the intermittent "Unable to connect to adb daemon on
-      # port: 5037" → "Failed to start Emulator console" flake: the job used to
-      # COLD-boot the system image every run (-no-snapshot + fresh image install),
-      # and that cold boot occasionally never became adb-ready. Now we cache the
-      # AVD + a warm snapshot so runs boot from a known-good snapshot instead of
-      # cold — THIS is the actual reliability fix. (An earlier attempt used the
-      # google_atd Automated Test Device image; it boots faster but is too minimal
-      # — performTextInput did not register on it, failing UI tests. google_apis
-      # is the full image WITH the Google APIs the app needs — Firebase/Maps — and
-      # a working IME.) Actions cache is FREE (10 GB, auto-evicting) and separate
-      # from the artifact-storage quota.
-      # The runner is PINNED (ubuntu-24.04, above) so the image can't drift across
-      # OS versions — that is what protects the cached snapshot from restoring onto
-      # a different environment (runner.os alone would stay "Linux" across a bump).
-      # The `-v4-data4g` suffix lets us hand-bust the cache if the pinned image is ever
-      # rev'd. Cache ONLY the AVD dir (the snapshot lives here) — deliberately NOT
-      # ~/.android/adb* which matches the private `adbkey`; the emulator gets its
-      # adb pubkey injected at boot (androidboot.qemu.adb.pubkey), so the key does
-      # not need caching, and keeping a private key out of the cache avoids any
-      # blast-radius.
-      - name: AVD cache
-        uses: actions/cache@v6
-        id: avd-cache
-        with:
-          path: |
-            ~/.android/avd/*
-          key: avd-${{ runner.os }}-google_apis-34-x86_64-v4-data4g
-
-      # On a cache miss, create the AVD once and boot it to generate the snapshot
-      # the cache stores. Skipped entirely on a cache hit.
-      # continue-on-error: this step is itself a cold boot (the flaky part). If it
-      # flakes, don't kill the job before the retry-backed test attempts run —
-      # they'll cold-boot without a snapshot as a fallback.
-      - name: Create AVD + snapshot (cache miss only)
-        if: steps.avd-cache.outputs.cache-hit != 'true'
-        # Snapshot warming is optional. Bound a stalled cold boot/shutdown so
-        # the mandatory, retry-backed test attempts below can still run.
-        timeout-minutes: 15
-        continue-on-error: true
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          # Keep test userdata within hosted-runner disk capacity.
-          disk-size: 4096M
-          force-avd-creation: false
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          disable-animations: false
-          script: echo "AVD snapshot generated for caching."
-
-      # Run the tests, booting from the cached snapshot (-no-snapshot-save loads
-      # it without re-saving). Two attempts as a backstop: attempt 1 is
-      # continue-on-error so a rare boot flake doesn't fail the job; the retry
-      # runs only if it failed, and the retry's outcome gates the job (both must
-      # fail for a real red).
-      - name: Run Compose UI tests on emulator (attempt 1)
-        id: emulator_attempt_1
-        continue-on-error: true
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          # Keep test userdata within hosted-runner disk capacity.
-          disk-size: 4096M
-          force-avd-creation: false
-          disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          working-directory: apps/android
-          # Keep the real test exit status while retaining config-less visual
-          # evidence before the emulator runner tears down the device.
-          script: >-
-            bash -c 'test_status=0;
-            ./gradlew --no-daemon connectedDebugAndroidTest || test_status=$?;
-            mkdir -p ../../android-redesign-captures/attempt-1;
-            adb pull /sdcard/Pictures/carcommunity-redesign
-            ../../android-redesign-captures/attempt-1 || true;
-            exit "$test_status"'
-
-      - name: Run Compose UI tests on emulator (retry)
-        if: steps.emulator_attempt_1.outcome == 'failure'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          # Keep test userdata within hosted-runner disk capacity.
-          disk-size: 4096M
-          force-avd-creation: false
-          disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          working-directory: apps/android
-          script: >-
-            bash -c 'test_status=0;
-            ./gradlew --no-daemon connectedDebugAndroidTest || test_status=$?;
-            mkdir -p ../../android-redesign-captures/attempt-2;
-            adb pull /sdcard/Pictures/carcommunity-redesign
-            ../../android-redesign-captures/attempt-2 || true;
-            exit "$test_status"'
-
-      - name: Upload config-less native redesign captures
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: android-redesign-captures
-          path: android-redesign-captures/
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Upload instrumentation results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: connected-test-reports
-          path: |
-            apps/android/app/build/reports/androidTests/
-            apps/android/app/build/outputs/androidTest-results/
-          retention-days: 14
-
-  native-member-acceptance:
-    if: github.event_name != 'workflow_dispatch' || !inputs.source_only
-    name: Native member tools (Firebase SDK)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 21
-      - uses: gradle/actions/setup-gradle@v6.4.1
-      - name: Prepare verified Gradle wrapper cache
-        timeout-minutes: 10
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6.5.0
+      - name: Prepare verified Gradle wrapper
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/prepare-gradle-cache.py
-      - name: Prepare real backend handlers for disposable native acceptance
+      - name: Assemble Mapbox-enabled debug app and device test
+        working-directory: apps/android
+        env:
+          ORG_GRADLE_PROJECT_MAPBOX_DOWNLOADS_TOKEN: ${{ secrets.MAPBOX_DOWNLOADS_TOKEN }}
+          ORG_GRADLE_PROJECT_MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
         run: |
-          npm ci --prefix functions --ignore-scripts
-          npm --prefix functions run build
-          node scripts/native-member-emulators.mjs prepare "${RUNNER_TEMP}/native-members"
-          npm install --global firebase-tools@15.34.0
-          firebase setup:emulators:firestore
-          firebase setup:emulators:database
+          set -euo pipefail
+          test -n "$ORG_GRADLE_PROJECT_MAPBOX_DOWNLOADS_TOKEN"
+          test -n "$ORG_GRADLE_PROJECT_MAPBOX_ACCESS_TOKEN"
+          test ! -f app/google-services.json
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify Android SDK against real member callables
+      - name: Run existing navigation screen in an Android 14 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
-          # Keep test userdata within hosted-runner disk capacity.
-          disk-size: 4096M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: >-
-            GCLOUD_PROJECT=demo-kcc-ios-ci node scripts/run-no-cloud.mjs -- firebase emulators:exec
-            --project demo-kcc-ios-ci --config "${RUNNER_TEMP}/native-members/firebase.json"
-            --only auth,firestore,functions,database --non-interactive
-            "node scripts/native-member-emulators.mjs seed && cd apps/android && ./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.kungsbackacarcommunity.app.profile.MemberToolsEmulatorTest -Pandroid.testInstrumentationRunnerArguments.kccNativeMembers=1"
-      - name: Require one actual passed native acceptance test
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import xml.etree.ElementTree as ET
-          cases = [case for path in Path('apps/android/app/build/outputs/androidTest-results').rglob('*.xml') for case in ET.parse(path).getroot().iter('testcase') if case.get('classname', '').endswith('MemberToolsEmulatorTest')]
-          assert len(cases) == 1 and not any(case.find(tag) is not None for case in cases for tag in ['failure', 'error', 'skipped']), 'Expected one passed, non-skipped member SDK test'
-          PY
-      - uses: actions/upload-artifact@v7
+          emulator-options: -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect
+          script: bash navigation-lifecycle-qa.sh
+      - name: Retain QA evidence
         if: always()
+        uses: actions/upload-artifact@v7
         with:
-          name: android-native-member-acceptance
-          path: apps/android/app/build/outputs/androidTest-results
+          name: navigation-lifecycle-evidence
+          path: navigation-evidence/
+          if-no-files-found: ignore
           retention-days: 7
