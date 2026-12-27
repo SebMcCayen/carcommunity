@@ -1,8 +1,76 @@
 import XCTest
 import AuthenticationServices
+import UIKit
 @testable import KCC
 
 final class AppleSignInProviderTests: XCTestCase {
+    @MainActor
+    func testRequestWithoutAnActiveWindowCancelsWithoutStartingAppleUI() async {
+        let provider = AppleSignInProvider(presentationWindow: { nil }, performRequests: { _ in
+            XCTFail("Apple authorization requires an active window")
+        })
+
+        do {
+            _ = try await provider.fetchAppleIDToken()
+            XCTFail("Expected interruption to cancel this attempt")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Expected cancellation, received \(type(of: error))")
+        }
+    }
+
+    @MainActor
+    func testLateCallbackAfterCancellationCannotCompleteTheRetry() async throws {
+        let requests = CapturedRequests()
+        let window = UIWindow()
+        let provider = AppleSignInProvider(presentationWindow: { window }, performRequests: { controller in
+            requests.record(controller)
+        })
+        let initialCompleted = XCTestExpectation(description: "Initial request completes")
+        let initial = Task {
+            defer { initialCompleted.fulfill() }
+            return try await provider.fetchAppleIDToken()
+        }
+        defer { initial.cancel() }
+        guard await XCTWaiter.fulfillment(of: [requests.firstStarted], timeout: 2) == .completed else {
+            return XCTFail("Initial request did not start")
+        }
+        let first = try XCTUnwrap(requests.controllers.first)
+        XCTAssertTrue(first.presentationContextProvider?.presentationAnchor(for: first) === window)
+
+        initial.cancel()
+        guard await XCTWaiter.fulfillment(of: [initialCompleted], timeout: 2) == .completed else {
+            return XCTFail("Task cancellation should resolve the initial request")
+        }
+        guard case .failure(let cancellation) = await initial.result, cancellation is CancellationError else {
+            return XCTFail("Task cancellation should return the caller to idle")
+        }
+
+        let retryCompleted = XCTestExpectation(description: "Retry completes")
+        let retry = Task {
+            defer { retryCompleted.fulfill() }
+            return try await provider.fetchAppleIDToken()
+        }
+        defer { retry.cancel() }
+        guard await XCTWaiter.fulfillment(of: [requests.retryStarted], timeout: 2) == .completed else {
+            return XCTFail("Retry did not start")
+        }
+        let second = try XCTUnwrap(requests.controllers.last)
+        XCTAssertFalse(first === second)
+
+        provider.authorizationController(controller: first, didCompleteWithError: NSError(
+            domain: ASAuthorizationErrorDomain, code: ASAuthorizationError.Code.canceled.rawValue
+        ))
+        provider.authorizationController(controller: second, didCompleteWithError: NSError(
+            domain: ASAuthorizationErrorDomain, code: ASAuthorizationError.Code.invalidResponse.rawValue
+        ))
+        guard await XCTWaiter.fulfillment(of: [retryCompleted], timeout: 2) == .completed else {
+            return XCTFail("Retry did not receive its own completion")
+        }
+        guard case .failure(let error) = await retry.result else { return XCTFail("Expected matching response") }
+        XCTAssertEqual((error as? SignInFailedError)?.diagnosticCode, "appleInvalidResponse")
+    }
+
     func testAuthorizationDoesNotRequestNameOrEmailAndStillHashesNonce() {
         let request = AppleSignInProvider.makeAuthorizationRequest(nonce: "abc")
 
@@ -49,6 +117,18 @@ final class AppleSignInProviderTests: XCTestCase {
             let source = NSError(domain: ASAuthorizationErrorDomain, code: code)
             let mapped = try XCTUnwrap(AppleSignInProvider.signInError(from: source) as? SignInFailedError)
             XCTAssertEqual(mapped.diagnosticCode, "appleOther")
+        }
+    }
+
+    @MainActor
+    private final class CapturedRequests {
+        let firstStarted = XCTestExpectation(description: "Initial request starts")
+        let retryStarted = XCTestExpectation(description: "Retry starts")
+        private(set) var controllers: [ASAuthorizationController] = []
+
+        func record(_ controller: ASAuthorizationController) {
+            controllers.append(controller)
+            if controllers.count == 1 { firstStarted.fulfill() } else { retryStarted.fulfill() }
         }
     }
 }

@@ -18,55 +18,80 @@ struct NonceGenerationError: Error {}
 /// development uses ``EmulatorAppleIDTokenProvider`` against the Firebase
 /// Auth emulator instead.
 final class AppleSignInProvider: NSObject, AppleIDTokenProvider, @unchecked Sendable {
+    private struct AuthorizationAttempt {
+        let id: UUID
+        let controller: ASAuthorizationController
+        // The controller holds weak references to its delegate and presentation context.
+        let presentation: AppleSignInPresentation
+        let rawNonce: String
+        let continuation: CheckedContinuation<Result<AppleIDTokenPayload, Error>, Never>
+    }
+
     private let lock = NSLock()
-    private var continuation: CheckedContinuation<AppleIDTokenPayload, Error>?
-    private var rawNonce: String?
-    /// Strong reference to the in-flight controller: its `delegate` is weak
-    /// and nothing documented keeps a local alive until the callbacks fire,
-    /// so without this the request could die with the continuation never
-    /// resumed. Cleared in ``resume(with:)``.
-    private var controller: ASAuthorizationController?
-    /// Set when the calling task is cancelled before the continuation is
-    /// stored, so the store step resumes immediately instead of hanging.
-    private var cancelledBeforeStart = false
+    private var pending: AuthorizationAttempt?
+    private let presentationWindow: @MainActor @Sendable () -> UIWindow?
+    private let performRequests: @MainActor @Sendable (ASAuthorizationController) -> Void
 
+    init(
+        presentationWindow: @escaping @MainActor @Sendable () -> UIWindow? = {
+            UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .filter { $0.activationState == .foregroundActive }
+                .compactMap(\.keyWindow)
+                .first
+        },
+        performRequests: @escaping @MainActor @Sendable (ASAuthorizationController) -> Void = {
+            $0.performRequests()
+        }
+    ) {
+        self.presentationWindow = presentationWindow
+        self.performRequests = performRequests
+        super.init()
+    }
+
+    @MainActor
     func fetchAppleIDToken() async throws -> AppleIDTokenPayload {
-        resetCancellationFlag()
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let nonce: String
-                do {
-                    nonce = try Self.randomNonce()
-                } catch {
-                    // RNG failure: fail this attempt gracefully (reported as
-                    // a generic failure) instead of crashing the app.
-                    continuation.resume(throwing: error)
+        try Task.checkCancellation()
+        // A tap interrupted by backgrounding can be retried on return.
+        guard let window = presentationWindow() else { throw CancellationError() }
+
+        let id = UUID()
+        let nonce = try Self.randomNonce()
+        let request = Self.makeAuthorizationRequest(nonce: nonce)
+        let presentation = AppleSignInPresentation(window: window)
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        controller.delegate = self
+        controller.presentationContextProvider = presentation
+
+        let result: Result<AppleIDTokenPayload, Error> = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let accepted = lock.withLock {
+                    guard pending == nil, !Task.isCancelled else { return false }
+                    pending = AuthorizationAttempt(
+                        id: id,
+                        controller: controller,
+                        presentation: presentation,
+                        rawNonce: nonce,
+                        continuation: continuation
+                    )
+                    return true
+                }
+                guard accepted else {
+                    continuation.resume(returning: .failure(CancellationError()))
                     return
                 }
 
-                let request = Self.makeAuthorizationRequest(nonce: nonce)
-
-                let controller = ASAuthorizationController(authorizationRequests: [request])
-                controller.delegate = self
-                controller.presentationContextProvider = self
-
-                lock.lock()
-                if cancelledBeforeStart {
-                    cancelledBeforeStart = false
-                    lock.unlock()
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                self.continuation = continuation
-                self.rawNonce = nonce
-                self.controller = controller
-                lock.unlock()
-
-                controller.performRequests()
+                performRequests(controller)
             }
         } onCancel: {
-            cancelWaiting()
+            Task { @MainActor in
+                guard let attempt = self.takeAttempt(where: { $0.id == id }) else { return }
+                attempt.controller.cancel()
+                attempt.continuation.resume(returning: .failure(CancellationError()))
+            }
         }
+        try Task.checkCancellation()
+        return try result.get()
     }
 
     /// Apple authenticates the account; onboarding collects the public nickname.
@@ -109,42 +134,12 @@ final class AppleSignInProvider: NSObject, AppleIDTokenProvider, @unchecked Send
         return SignInFailedError(underlying: error, diagnosticCode: diagnosticCode)
     }
 
-    /// Resolves a pending flow with `CancellationError` when the calling
-    /// task is cancelled: the caller returns immediately (the coordinator
-    /// maps it back to idle) and the stored state is cleared so the next
-    /// attempt starts clean. The Apple sheet, if already up, is left for the
-    /// user to dismiss. When cancellation lands before the continuation is
-    /// stored, a flag makes the store step resume instead.
-    /// Clears any stale ``cancelledBeforeStart`` from a previous attempt.
-    /// Synchronous on purpose: `NSLock` may not be taken directly inside an
-    /// async function.
-    private func resetCancellationFlag() {
-        lock.lock()
-        cancelledBeforeStart = false
-        lock.unlock()
-    }
-
-    private func cancelWaiting() {
-        lock.lock()
-        guard continuation != nil else {
-            cancelledBeforeStart = true
-            lock.unlock()
-            return
-        }
-        lock.unlock()
-        resume(with: .failure(CancellationError()))
-    }
-
-    private func resume(with result: Result<AppleIDTokenPayload, Error>) {
-        lock.lock()
-        let continuation = self.continuation
-        self.continuation = nil
-        self.rawNonce = nil
-        self.controller = nil
-        lock.unlock()
-        switch result {
-        case .success(let payload): continuation?.resume(returning: payload)
-        case .failure(let error): continuation?.resume(throwing: error)
+    /// Only the matching controller or cancellation handler can consume an attempt.
+    private func takeAttempt(where matches: (AuthorizationAttempt) -> Bool) -> AuthorizationAttempt? {
+        lock.withLock {
+            guard let pending, matches(pending) else { return nil }
+            self.pending = nil
+            return pending
         }
     }
 
@@ -172,18 +167,18 @@ extension AppleSignInProvider: ASAuthorizationControllerDelegate {
         controller: ASAuthorizationController,
         didCompleteWithAuthorization authorization: ASAuthorization
     ) {
+        guard let attempt = takeAttempt(where: { $0.controller === controller }) else { return }
         guard
             let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
             let tokenData = credential.identityToken,
-            let identityToken = String(data: tokenData, encoding: .utf8),
-            let rawNonce
+            let identityToken = String(data: tokenData, encoding: .utf8)
         else {
-            resume(with: .failure(SignInUnavailableError()))
+            attempt.continuation.resume(returning: .failure(SignInUnavailableError()))
             return
         }
-        resume(with: .success(AppleIDTokenPayload(
+        attempt.continuation.resume(returning: .success(AppleIDTokenPayload(
             identityToken: identityToken,
-            rawNonce: rawNonce,
+            rawNonce: attempt.rawNonce,
             authorizationCode: credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) },
             providerUserID: credential.user
         )))
@@ -193,18 +188,21 @@ extension AppleSignInProvider: ASAuthorizationControllerDelegate {
         controller: ASAuthorizationController,
         didCompleteWithError error: Error
     ) {
-        resume(with: .failure(Self.signInError(from: error)))
+        guard let attempt = takeAttempt(where: { $0.controller === controller }) else { return }
+        attempt.continuation.resume(returning: .failure(Self.signInError(from: error)))
     }
 }
 
-extension AppleSignInProvider: ASAuthorizationControllerPresentationContextProviding {
+@MainActor
+private final class AppleSignInPresentation: NSObject, ASAuthorizationControllerPresentationContextProviding {
+    private let window: UIWindow
+
+    init(window: UIWindow) {
+        self.window = window
+    }
+
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        // The app is single-window; the first foreground window anchors the sheet.
-        MainActor.assumeIsolated {
-            UIApplication.shared.connectedScenes
-                .compactMap { ($0 as? UIWindowScene)?.keyWindow }
-                .first ?? ASPresentationAnchor()
-        }
+        window
     }
 }
 
