@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Bitmap
+import android.location.LocationManager
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
@@ -29,10 +30,15 @@ import com.kungsbackacarcommunity.app.BuildConfig
 import com.kungsbackacarcommunity.app.R
 import com.kungsbackacarcommunity.app.design.KccTheme
 import com.kungsbackacarcommunity.app.navigation.LatLng
+import com.kungsbackacarcommunity.app.navigation.NavGeo
 import com.kungsbackacarcommunity.app.navigation.PolylineCodec
+import com.mapbox.common.location.Location
 import com.mapbox.navigation.core.lifecycle.MapboxNavigationApp
+import com.mapbox.navigation.core.trip.session.LocationMatcherResult
+import com.mapbox.navigation.core.trip.session.LocationObserver
 import com.mapbox.navigation.core.trip.session.RouteProgressObserver
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +46,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import kotlin.math.atan2
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
@@ -66,6 +73,11 @@ class NavigationLifecycleDeviceTest {
     fun guidanceContinuesAtHomeAndWithScreenLocked() {
         host()
         val progress = AtomicReference<Float>()
+        val fixes = AtomicInteger()
+        val locationObserver = object : LocationObserver {
+            override fun onNewRawLocation(rawLocation: Location) { fixes.incrementAndGet() }
+            override fun onNewLocationMatcherResult(locationMatcherResult: LocationMatcherResult) = Unit
+        }
         val observer = RouteProgressObserver { routeProgress -> progress.set(routeProgress.distanceRemaining.toFloat()) }
         try {
             activate()
@@ -78,29 +90,40 @@ class NavigationLifecycleDeviceTest {
                 }
                 (route.get()?.size ?: 0) > 15
             }
-            val path = requireNotNull(route.get())
+            val path = evenlySpaced(requireNotNull(route.get()))
+            assertTrue(path.size > 60)
             val nav = requireNotNull(navigation())
-            instrumentation.runOnMainSync { nav.registerRouteProgressObserver(observer) }
-            val first = advance(path, 0, path.lastIndex / 8, progress)
+            instrumentation.runOnMainSync {
+                nav.registerRouteProgressObserver(observer)
+                nav.registerLocationObserver(locationObserver)
+            }
+            val foregroundEnd = path.lastIndex / 12
+            val homeEnd = path.lastIndex / 3
+            val lockedEnd = path.lastIndex * 2 / 3
+            val first = advance(path, 0, foregroundEnd, progress)
             assertTrue(first > 100)
             capture("01-guidance")
             assertTrue(device.pressHome())
             waitFor("Activity stopped at Home") { lifecycleState() == Lifecycle.State.CREATED }
             assertEquals(true, foregroundService())
-            val home = advance(path, path.lastIndex / 8, path.lastIndex / 2, progress)
-            assertTrue("Route progress must advance at Home", home < first - 30)
+            val fixesBeforeHome = fixes.get()
+            val home = advance(path, foregroundEnd, homeEnd, progress)
+            Log.i("KccNavigationQA", "Home distance=$home initial=$first rawFixes=${fixes.get() - fixesBeforeHome}")
+            assertTrue("Route progress must advance at Home: $first → $home", home < first - 30)
             assertEquals(true, foregroundService())
 
             device.sleep()
             waitFor("Display goes to sleep and keyguard shows") { !power.isInteractive && keyguard.isKeyguardLocked }
-            val locked = advance(path, path.lastIndex / 2, path.lastIndex * 3 / 4, progress)
+            val fixesBeforeLock = fixes.get()
+            val locked = advance(path, homeEnd, lockedEnd, progress)
+            Log.i("KccNavigationQA", "Locked distance=$locked initial=$home rawFixes=${fixes.get() - fixesBeforeLock}")
             assertFalse(power.isInteractive)
             assertTrue(keyguard.isKeyguardLocked)
-            assertTrue("Route progress must advance with display asleep", locked < home - 30)
+            assertTrue("New SDK location fixes under keyguard", fixes.get() > fixesBeforeLock)
+            assertTrue("Route progress must advance with display asleep: $home → $locked", locked < home - 30)
             assertEquals(true, foregroundService())
 
-            device.wakeUp()
-            shell("wm dismiss-keyguard")
+            wakeAndDismissKeyguard()
             returnToNavigation()
             assertEquals(true, foregroundService())
             assertTrue("Returning should keep the same SDK instance", nav === navigation())
@@ -112,7 +135,7 @@ class NavigationLifecycleDeviceTest {
             saveDiagnostics("guidance")
             throw failure
         } finally {
-            if (!power.isInteractive) device.wakeUp()
+            wakeAndDismissKeyguard()
             removeMockProviders()
         }
     }
@@ -129,8 +152,7 @@ class NavigationLifecycleDeviceTest {
                 } else {
                     device.sleep()
                     waitFor("Keyguard during startup") { keyguard.isKeyguardLocked }
-                    device.wakeUp()
-                    shell("wm dismiss-keyguard")
+                    wakeAndDismissKeyguard()
                 }
                 returnToNavigation()
                 awaitService()
@@ -211,11 +233,28 @@ class NavigationLifecycleDeviceTest {
         compose.waitForIdle()
     }
 
+    private fun evenlySpaced(points: List<LatLng>): List<LatLng> {
+        val samples = mutableListOf(points.first())
+        var distanceLeft = 10.0
+        for ((start, end) in points.zipWithNext()) {
+            val length = NavGeo.distanceMeters(start, end)
+            while (distanceLeft <= length) {
+                val fraction = distanceLeft / length
+                samples += LatLng(
+                    longitude = start.longitude + fraction * (end.longitude - start.longitude),
+                    latitude = start.latitude + fraction * (end.latitude - start.latitude),
+                )
+                distanceLeft += 10.0
+            }
+            distanceLeft -= length
+        }
+        return samples
+    }
+
     private fun advance(path: List<LatLng>, from: Int, to: Int, progress: AtomicReference<Float>): Float {
-        val step = ((to - from) / 12).coerceAtLeast(1)
-        for (i in from..to step step) {
-            mockFix(path[i])
-            SystemClock.sleep(650)
+        for (i in from..to) {
+            mockFix(path[i], path.getOrElse(i + 1) { path[i] })
+            SystemClock.sleep(620)
         }
         repeat(3) {
             mockFix(path[to])
@@ -224,10 +263,29 @@ class NavigationLifecycleDeviceTest {
         return requireNotNull(progress.get()) { "Waiting for Mapbox route progress" }
     }
 
-    private fun mockFix(point: LatLng) {
+    private fun mockFix(point: LatLng, next: LatLng? = null) {
+        val manager = instrumentation.targetContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         for (provider in listOf("gps", "fused")) {
-            shell("cmd location providers set-test-provider-location $provider --location ${point.latitude},${point.longitude} --accuracy 4")
+            val sample = android.location.Location(provider).apply {
+                latitude = point.latitude
+                longitude = point.longitude
+                accuracy = 4f
+                time = System.currentTimeMillis()
+                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                if (next != null) {
+                    val lng = (next.longitude - point.longitude) * kotlin.math.cos(Math.toRadians(point.latitude))
+                    bearing = (Math.toDegrees(atan2(lng, next.latitude - point.latitude)) + 360).toFloat() % 360
+                    speed = 16f
+                }
+            }
+            manager.setTestProviderLocation(provider, sample)
         }
+    }
+
+    private fun wakeAndDismissKeyguard() {
+        if (!power.isInteractive) device.wakeUp()
+        shell("wm dismiss-keyguard")
+        waitFor("Display interactive and unlocked") { power.isInteractive && !keyguard.isKeyguardLocked }
     }
 
     private fun removeMockProviders() {
