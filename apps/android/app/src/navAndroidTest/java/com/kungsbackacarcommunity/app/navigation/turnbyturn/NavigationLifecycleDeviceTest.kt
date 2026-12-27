@@ -106,7 +106,7 @@ class NavigationLifecycleDeviceTest {
             assertTrue("Returning should keep the same SDK instance", nav === navigation())
             capture("02-guidance-resumed")
             Log.i("KccNavigationQA", "Same session advanced in foreground, at Home and with display off")
-            compose.runOnIdle { active.value = false }
+            exitNavigation()
             waitFor("Navigation service to stop on exit") { !foregroundService() }
         } catch (failure: Throwable) {
             saveDiagnostics("guidance")
@@ -134,7 +134,7 @@ class NavigationLifecycleDeviceTest {
                 }
                 returnToNavigation()
                 awaitService()
-                compose.runOnIdle { active.value = false }
+                exitNavigation()
                 waitFor("Navigation service to stop before retry") { !foregroundService() }
             }
         } catch (failure: Throwable) {
@@ -160,8 +160,9 @@ class NavigationLifecycleDeviceTest {
                 SystemClock.sleep(250)
             }
             instrumentation.runOnMainSync { owner.get().lifecycle.currentState = Lifecycle.State.RESUMED }
+            compose.waitForIdle()
             awaitService()
-            compose.runOnIdle { active.value = false }
+            exitNavigation()
             waitFor("Navigation service to stop on exit") { !foregroundService() }
         } catch (failure: Throwable) {
             saveDiagnostics("deferred-start")
@@ -200,7 +201,15 @@ class NavigationLifecycleDeviceTest {
         }
     }
 
-    private fun activate() = compose.onNodeWithText("Start route").performClick()
+    private fun activate() {
+        compose.onNodeWithText("Start route").performClick()
+        compose.waitForIdle()
+    }
+
+    private fun exitNavigation() {
+        compose.runOnIdle { active.value = false }
+        compose.waitForIdle()
+    }
 
     private fun advance(path: List<LatLng>, from: Int, to: Int, progress: AtomicReference<Float>): Float {
         val step = ((to - from) / 12).coerceAtLeast(1)
