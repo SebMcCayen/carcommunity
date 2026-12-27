@@ -3,7 +3,6 @@ package com.kungsbackacarcommunity.app.navigation.turnbyturn
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
@@ -232,10 +231,7 @@ class NavigationLifecycleDeviceTest {
     }
 
     private fun returnToNavigation() {
-        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-        val component = activity.componentName.flattenToString()
-        val launch = shell("am start -W -f $flags -n $component")
-        assertFalse("Navigation fixture activity must be launchable", "Error" in launch)
+        shell("am task focus ${activity.taskId}")
         waitFor("Existing navigation activity resumed") { lifecycleState() == Lifecycle.State.RESUMED }
     }
 
@@ -247,8 +243,7 @@ class NavigationLifecycleDeviceTest {
         val context = instrumentation.targetContext
         val directory = File(context.getExternalFilesDir(null), "navigation-qa").apply { mkdirs() }
         File(directory, "$stage-state.txt").writeText(
-            "sdkSetup=${MapboxNavigationApp.isSetup()} trip=$sdkState activity=${lifecycleState()} locked=${keyguard.isKeyguardLocked}
-" +
+            "sdkSetup=${MapboxNavigationApp.isSetup()} trip=$sdkState activity=${lifecycleState()} locked=${keyguard.isKeyguardLocked}\n" +
                 shell("dumpsys activity services ${context.packageName}")
         )
         capture("$stage-failure")
