@@ -1,5 +1,6 @@
 package com.kungsbackacarcommunity.app.crownhunt
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -1034,21 +1035,89 @@ class CrownSpawnControllerTest {
     }
 
     @Test
-    fun `stale recovery is bounded and cannot manufacture a new pair when GPS stalls`() = runTest {
+    fun `a locally ready pair cannot resend a rejected GPS fix`() = runTest {
+        val repo = FakeRepo()
+        val controller = CrownSpawnController(repo)
+        val session = CrownReadinessSession()
+        val target = spawn()
+        fun fix(ms: Long) = CrownFix(target.latitude, target.longitude, ms, 0.0, 5.0)
+        session.record(fix(0))
+        session.record(fix(4000))
+        repo.claimAction = { _, _, _ ->
+            if (repo.claimCalls == 1) {
+                CrownSpawnClaimOutcome(CrownSpawnClaimResult.POSITION_TOO_OLD, null, null, CrownRarity.COMMON)
+            } else CrownSpawnClaimOutcome(CrownSpawnClaimResult.AWARDED, 10, 110, CrownRarity.COMMON)
+        }
+        val initial = checkNotNull(session.proofForSubmission(4100, target))
+        controller.collect(target, initial.current, initial.previous, "original") {
+            session.proofForSubmission(4100, target)
+        }
+        assertEquals(CrownClaimStatus.AwaitingNewerFix(4000), controller.claimStatus.value)
+
+        // The rejected pair is still locally within the freshness window.
+        val sameProof = checkNotNull(session.proofForSubmission(4200, target))
+        controller.resumeAfterPositionRefresh()
+        controller.collect(target, sameProof.current, sameProof.previous, "original") {
+            session.proofForSubmission(4200, target)
+        }
+        assertEquals(1, repo.claimCalls)
+        assertEquals(CrownClaimStatus.AwaitingNewerFix(4000), controller.claimStatus.value)
+
+        session.record(fix(8000))
+        val newProof = checkNotNull(session.proofForSubmission(8100, target))
+        controller.collect(target, newProof.current, newProof.previous, "original")
+        assertEquals(2, repo.claimCalls)
+        assertTrue(repo.claimKeys[0] != repo.claimKeys[1])
+        assertEquals(CrownSpawnClaimResult.AWARDED, (controller.claimStatus.value as CrownClaimStatus.Done).outcome.result)
+    }
+
+    @Test
+    fun `a second stale response waits for a fix newer than the automatic retry`() = runTest {
         val repo = FakeRepo(claimResult = CrownSpawnClaimOutcome(
             CrownSpawnClaimResult.POSITION_TOO_OLD, null, null, CrownRarity.COMMON))
         val controller = CrownSpawnController(repo)
         val target = spawn()
         val old = CrownFix(target.latitude, target.longitude, 4000, 0.0)
         val previous = old.copy(recordedAtMillis = 0)
-        controller.collect(target, old, previous, "original") { null }
-        assertEquals(1, repo.claimCalls)
-        assertEquals(CrownClaimStatus.NeedsPosition, controller.claimStatus.value)
-        controller.resumeAfterPositionRefresh()
-        controller.collect(target, old, previous, "second") {
-            CrownProofPair(old.copy(recordedAtMillis = 15000), old)
+        val retry = old.copy(recordedAtMillis = 8000)
+        controller.collect(target, old, previous, "original") { CrownProofPair(retry, old) }
+        assertEquals(2, repo.claimCalls)
+        assertEquals(CrownClaimStatus.AwaitingNewerFix(8000), controller.claimStatus.value)
+
+        // An older pair or a newer fix without a stationary partner cannot retry.
+        controller.collect(target, retry, old, "original")
+        controller.collect(target, retry.copy(recordedAtMillis = 9000), retry, "original")
+        assertEquals(2, repo.claimCalls)
+        assertEquals(CrownClaimStatus.AwaitingNewerFix(8000), controller.claimStatus.value)
+    }
+
+    @Test
+    fun `dismissal prevents an outstanding stale response from retrying or replacing the next result`() = runTest {
+        val repo = FakeRepo()
+        val controller = CrownSpawnController(repo)
+        val response = CompletableDeferred<CrownSpawnClaimOutcome>()
+        val target = spawn("first")
+        val other = spawn("second")
+        val old = CrownFix(target.latitude, target.longitude, 4000, 0.0)
+        val previous = old.copy(recordedAtMillis = 0)
+        repo.claimAction = { _, _, _ ->
+            if (repo.claimCalls == 1) response.await()
+            else CrownSpawnClaimOutcome(CrownSpawnClaimResult.AWARDED, 10, 110, CrownRarity.COMMON)
         }
-        assertEquals(3, repo.claimCalls) // At most two in this second attempt.
-        assertEquals(CrownClaimStatus.NeedsPosition, controller.claimStatus.value)
+        val first = launch {
+            controller.collect(target, old, previous, "first-key") {
+                CrownProofPair(old.copy(recordedAtMillis = 8000), old)
+            }
+        }
+        runCurrent()
+        controller.collect(target, old, previous, "first-key")
+        assertEquals(1, repo.claimCalls)
+        controller.resetClaim()
+        controller.collect(other, old, previous, "second-key")
+        response.complete(CrownSpawnClaimOutcome(CrownSpawnClaimResult.POSITION_TOO_OLD, null, null, null))
+        first.join()
+
+        assertEquals(listOf("first-key", "second-key"), repo.claimKeys)
+        assertEquals(other.id, (controller.claimStatus.value as CrownClaimStatus.Done).spawnId)
     }
 }

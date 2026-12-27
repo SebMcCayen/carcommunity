@@ -105,6 +105,36 @@ class CrownDockedSheetTest {
     }
 
     @Test
+    fun staleSpawnClaim_keepsCollectDisabledUntilTheReadyPairUsesANewerFix() {
+        val proofAtMillis = mutableStateOf(4_000L)
+        var claims = 0
+        compose.setContent {
+            KccTheme {
+                CrownSpawnPopup(
+                    spawn = CrownSpawn("test", 57.0, 12.0, CrownRarity.COMMON, 10, 75.0, null),
+                    state = CrownCollectState.Ready,
+                    status = CrownClaimStatus.AwaitingNewerFix(4_000L),
+                    distanceMeters = 35.0,
+                    onCollect = { claims++ },
+                    onNavigate = {},
+                    onDismiss = {},
+                    currentProofAtMillis = proofAtMillis.value,
+                )
+            }
+        }
+        val action = compose.onNodeWithTag(CROWN_SPAWN_COLLECT_TAG)
+        val instruction = compose.onNodeWithTag(CROWN_SPAWN_STATUS_TAG)
+        action.performScrollTo().assertIsNotEnabled().performClick()
+        assertEquals(0, claims)
+        instruction.assertIsDisplayed().assert(hasText(str(R.string.crownHunt_spawnNoPositionDetail)))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.runOnIdle { proofAtMillis.value = 8_000L }
+        action.assertIsEnabled().performClick()
+        assertEquals(1, claims)
+        instruction.assert(hasText(str(R.string.crownHunt_spawnReadyToCollect)))
+    }
+
+    @Test
     fun activePerk_cannotBeActivatedAgain_afterMovingToDockedSheet() {
         val item = PerkDeployItem("shield", PerkKind.SHIELD, "Shield fixture", ownedCount = 2,
             activeUntilMillis = 90_000, activeTrapCount = 0, active = true, activatable = false)

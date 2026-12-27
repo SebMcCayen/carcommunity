@@ -28,6 +28,12 @@ sealed interface CrownClaimStatus {
      */
     data object NeedsPosition : CrownClaimStatus
 
+    /** The server rejected the submitted fix. A ready local pair may still reuse it. */
+    data class AwaitingNewerFix(val rejectedFixAtMillis: Long) : CrownClaimStatus {
+        fun hasNewerFix(recordedAtMillis: Long?): Boolean =
+            recordedAtMillis != null && recordedAtMillis > rejectedFixAtMillis
+    }
+
     /** The callable answered — with an award or an honest refusal. */
     data class Done(val outcome: CrownSpawnClaimOutcome, val spawnId: String) : CrownClaimStatus
 
@@ -92,6 +98,7 @@ class CrownSpawnController(
 ) {
     private val nearbyFlow = MutableStateFlow<List<CrownSpawn>>(emptyList())
     private val activeClaimKeys = mutableMapOf<String, String>()
+    private var claimGeneration = 0L
 
     /** Live crowns around the last refreshed centre, for the map layer. */
     val nearbySpawns: StateFlow<List<CrownSpawn>> = nearbyFlow.asStateFlow()
@@ -176,6 +183,7 @@ class CrownSpawnController(
      */
     suspend fun bindUser(uid: String) {
         if (uid == boundUid) return
+        resetClaim()
         // Clear FIRST, before the async load: an account switch must not leave the
         // previous user's marks visible for the width of the (cold) prefs read.
         boundUid = uid
@@ -388,33 +396,39 @@ class CrownSpawnController(
         idempotencyKey: String,
         freshProofProvider: (() -> CrownProofPair?)? = null,
     ) {
-        if (claimFlow.value == CrownClaimStatus.Collecting) return
+        val status = claimFlow.value
+        if (status == CrownClaimStatus.Collecting) return
+        if (status is CrownClaimStatus.AwaitingNewerFix && !status.hasNewerFix(current?.recordedAtMillis)) return
         if (current == null || previous == null ||
             !CrownCollectGate.isDwellProofUsable(previous, current)
         ) {
-            claimFlow.value = CrownClaimStatus.NeedsPosition
+            if (status !is CrownClaimStatus.AwaitingNewerFix) claimFlow.value = CrownClaimStatus.NeedsPosition
             return
         }
+        val generation = claimGeneration
+        val claimingUid = boundUid
         claimFlow.value = CrownClaimStatus.Collecting
         try {
             val activeKey = activeClaimKeys.getOrPut(idempotencyKey) { idempotencyKey }
             var outcome = repository.claimSpawn(spawn.id, current, previous, activeKey)
-            if (outcome.result == CrownSpawnClaimResult.POSITION_TOO_OLD && freshProofProvider != null) {
+            if (claimingUid != boundUid) return
+            if (outcome.result == CrownSpawnClaimResult.POSITION_TOO_OLD && generation == claimGeneration) {
                 // A definitive non-award can use a new key. Never rotate a key
                 // merely because transport failed: that outcome is unknown.
-                val freshKey = java.util.UUID.randomUUID().toString()
-                activeClaimKeys[idempotencyKey] = freshKey
-                val fresh = freshProofProvider()
+                var submittedFixAtMillis = current.recordedAtMillis
+                val fresh = freshProofProvider?.invoke()
                 if (fresh != null && fresh.current.recordedAtMillis > current.recordedAtMillis &&
                     CrownCollectGate.isDwellProofUsable(fresh.previous, fresh.current)
                 ) {
+                    val freshKey = java.util.UUID.randomUUID().toString()
+                    activeClaimKeys[idempotencyKey] = freshKey
+                    submittedFixAtMillis = fresh.current.recordedAtMillis
                     outcome = repository.claimSpawn(spawn.id, fresh.current, fresh.previous, freshKey)
+                    if (claimingUid != boundUid) return
                 }
-                if (outcome.result == CrownSpawnClaimResult.POSITION_TOO_OLD) {
-                    // At most one automatic recovery. Leave the card/sampler
-                    // alive, rather than trapping the member in a terminal result.
+                if (outcome.result == CrownSpawnClaimResult.POSITION_TOO_OLD && generation == claimGeneration) {
                     activeClaimKeys[idempotencyKey] = java.util.UUID.randomUUID().toString()
-                    claimFlow.value = CrownClaimStatus.NeedsPosition
+                    claimFlow.value = CrownClaimStatus.AwaitingNewerFix(submittedFixAtMillis)
                     return
                 }
             }
@@ -455,17 +469,18 @@ class CrownSpawnController(
                 CrownSpawnClaimResult.ALREADY_COLLECTED -> markCollected(spawn)
                 else -> Unit
             }
-            claimFlow.value = CrownClaimStatus.Done(outcome, spawn.id)
+            if (generation == claimGeneration) claimFlow.value = CrownClaimStatus.Done(outcome, spawn.id)
         } catch (cancellation: CancellationException) {
-            claimFlow.value = CrownClaimStatus.Idle
+            if (generation == claimGeneration) claimFlow.value = CrownClaimStatus.Idle
             throw cancellation
         } catch (_: Exception) {
-            claimFlow.value = CrownClaimStatus.Failed
+            if (generation == claimGeneration) claimFlow.value = CrownClaimStatus.Failed
         }
     }
 
-    /** Clears the last result/failure so the button is usable again. */
+    /** Ends the card's claim session, including any pending automatic retry. */
     fun resetClaim() {
+        claimGeneration++
         claimFlow.value = CrownClaimStatus.Idle
         activeClaimKeys.clear()
     }

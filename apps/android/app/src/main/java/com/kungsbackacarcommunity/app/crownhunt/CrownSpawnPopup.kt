@@ -95,6 +95,7 @@ fun CrownSpawnPopup(
     onDismiss: () -> Unit,
     showLiveShareTip: Boolean = false,
     placementReporter: CrownPlacementReporter? = null,
+    currentProofAtMillis: Long? = null,
 ) {
     MapDetailSheet(
         title = stringResource(CrownSpawnMessages.rarityLabelRes(spawn.rarity)),
@@ -110,10 +111,14 @@ fun CrownSpawnPopup(
         if (done != null) {
             CrownOutcomeBody(outcome = done.outcome, onDismiss = onDismiss)
         } else {
+            val collectState =
+                if (state == CrownCollectState.Ready &&
+                    status is CrownClaimStatus.AwaitingNewerFix && !status.hasNewerFix(currentProofAtMillis)
+                ) CrownCollectState.NoPosition else state
             // Base reward comes from the crown; actual awarded points only from the server outcome.
             Text(stringResource(R.string.crownHunt_spawnReward, spawn.rewardPoints),
                 style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            CrownCollectBody(state, status, distanceMeters, spawn.collectRadiusMeters, onCollect, onNavigate) {
+            CrownCollectBody(collectState, status, distanceMeters, spawn.collectRadiusMeters, onCollect, onNavigate) {
                 if (placementReporter != null) {
                     CrownPlacementReportAction(
                         CrownPlacementTarget(spawn.id, "automatic", spawn.latitude, spawn.longitude),
