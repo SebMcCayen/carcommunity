@@ -10,11 +10,15 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
@@ -46,6 +50,7 @@ class NavigationLifecycleDeviceTest {
     private val origin = LatLng(longitude = -122.41926, latitude = 37.77734)
     private val destination = LatLng(longitude = -122.41142, latitude = 37.78590)
     private val active = mutableStateOf(false)
+    private lateinit var activity: ComponentActivity
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(
         GrantPermissionRule.grant(
@@ -59,7 +64,7 @@ class NavigationLifecycleDeviceTest {
     fun guidanceContinuesAtHomeAndWithScreenLocked() {
         host()
         val progress = AtomicReference<Float>()
-        val observer = RouteProgressObserver { routeProgress -> progress.set(routeProgress.distanceRemaining) }
+        val observer = RouteProgressObserver { routeProgress -> progress.set(routeProgress.distanceRemaining.toFloat()) }
         try {
             activate()
             awaitService()
@@ -72,7 +77,7 @@ class NavigationLifecycleDeviceTest {
                 (route.get()?.size ?: 0) > 15
             }
             val path = requireNotNull(route.get())
-            val nav = requireNotNull(MapboxNavigationApp.current())
+            val nav = requireNotNull(navigation())
             instrumentation.runOnMainSync { nav.registerRouteProgressObserver(observer) }
             val first = advance(path, 0, path.lastIndex / 8, progress)
             assertTrue(first > 100)
@@ -95,7 +100,7 @@ class NavigationLifecycleDeviceTest {
             shell("wm dismiss-keyguard")
             compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             assertEquals(true, foregroundService())
-            assertTrue("Returning should keep the same SDK instance", nav === MapboxNavigationApp.current())
+            assertTrue("Returning should keep the same SDK instance", nav === navigation())
             capture("02-guidance-resumed")
             Log.i("KccNavigationQA", "Same session advanced in foreground, at Home and with display off")
             compose.runOnIdle { active.value = false }
@@ -125,7 +130,36 @@ class NavigationLifecycleDeviceTest {
         }
     }
 
-    private fun host() {
+    @Test
+    fun initialStartWaitsForResumedOwner() {
+        val owner = AtomicReference<ProbeLifecycleOwner>()
+        instrumentation.runOnMainSync {
+            owner.set(ProbeLifecycleOwner().apply { lifecycle.currentState = Lifecycle.State.CREATED })
+        }
+        try {
+            host(owner.get())
+            activate()
+            waitFor("SDK attached to created owner") { navigation() != null }
+            repeat(8) {
+                assertFalse("Trip service must wait for resume", foregroundService())
+                SystemClock.sleep(250)
+            }
+            instrumentation.runOnMainSync { owner.get().lifecycle.currentState = Lifecycle.State.RESUMED }
+            awaitService()
+            compose.runOnIdle { active.value = false }
+            waitFor("Navigation service to stop on exit") { !foregroundService() }
+        } finally {
+            instrumentation.runOnMainSync { owner.get().lifecycle.currentState = Lifecycle.State.DESTROYED }
+            removeMockProviders()
+        }
+    }
+
+    private class ProbeLifecycleOwner : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this)
+    }
+
+    private fun host(owner: LifecycleOwner? = null) {
+        activity = compose.activity
         assertTrue("Nav-enabled variant required", BuildConfig.NAV_SDK_ENABLED)
         val context = instrumentation.targetContext
         assertTrue("Mapbox runtime configuration required", context.getString(R.string.mapbox_access_token).isNotBlank())
@@ -136,11 +170,13 @@ class NavigationLifecycleDeviceTest {
         }
         mockFix(origin)
         compose.setContent {
-            KccTheme(darkTheme = false) {
-                if (active.value) {
-                    TurnByTurnNavScreen(origin, destination, "Navigation lifecycle test", { active.value = false }, { _, _ -> })
-                } else {
-                    Button(onClick = { active.value = true }) { Text("Start route") }
+            CompositionLocalProvider(LocalLifecycleOwner provides (owner ?: LocalLifecycleOwner.current)) {
+                KccTheme(darkTheme = false) {
+                    if (active.value) {
+                        TurnByTurnNavScreen(origin, destination, "Navigation lifecycle test", { active.value = false }, { _, _ -> })
+                    } else {
+                        Button(onClick = { active.value = true }) { Text("Start route") }
+                    }
                 }
             }
         }
@@ -180,9 +216,15 @@ class NavigationLifecycleDeviceTest {
         return service?.contains("isForeground=true") == true
     }
 
+    private fun navigation(): com.mapbox.navigation.core.MapboxNavigation? {
+        var nav: com.mapbox.navigation.core.MapboxNavigation? = null
+        instrumentation.runOnMainSync { nav = MapboxNavigationApp.current() }
+        return nav
+    }
+
     private fun lifecycleState(): Lifecycle.State {
         var state = Lifecycle.State.DESTROYED
-        instrumentation.runOnMainSync { state = compose.activity.lifecycle.currentState }
+        instrumentation.runOnMainSync { state = activity.lifecycle.currentState }
         return state
     }
 

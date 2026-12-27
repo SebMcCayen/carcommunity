@@ -10,7 +10,7 @@ adb shell appops set com.android.shell android:mock_location allow
 adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
 adb install apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 status=0
-for method in guidanceContinuesAtHomeAndWithScreenLocked quickHomeDuringStartupCanResumeGuidance; do
+for method in initialStartWaitsForResumedOwner guidanceContinuesAtHomeAndWithScreenLocked quickHomeDuringStartupCanResumeGuidance; do
   adb logcat -c
   adb shell am instrument -w -r -e class "$test_class#$method" "$runner" |
     tee "navigation-evidence/$method.txt"
