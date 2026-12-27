@@ -17,8 +17,8 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        google()
-        mavenCentral()
+        google { content { excludeGroup("com.mapbox.navigationcore") } }
+        mavenCentral { content { excludeGroup("com.mapbox.navigationcore") } }
         // Mapbox release maven repository.
         // The Maps SDK v11+ artifacts are public (no credentials needed). The
         // Navigation SDK v3 artifacts (com.mapbox.navigationcore:*) in the SAME

@@ -6,6 +6,7 @@ test_class=$app.navigation.turnbyturn.NavigationLifecycleDeviceTest
 runner=$app.test/androidx.test.runner.AndroidJUnitRunner
 mkdir -p navigation-evidence
 adb shell cmd location set-location-enabled true
+adb shell locksettings set-disabled false
 adb shell appops set com.android.shell android:mock_location allow
 adb install apps/android/app/build/outputs/apk/debug/app-debug.apk
 adb install apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

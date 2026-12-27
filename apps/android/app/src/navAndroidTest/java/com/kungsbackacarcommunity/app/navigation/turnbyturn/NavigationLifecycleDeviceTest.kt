@@ -1,6 +1,7 @@
 package com.kungsbackacarcommunity.app.navigation.turnbyturn
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
@@ -47,6 +48,7 @@ class NavigationLifecycleDeviceTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val device get() = UiDevice.getInstance(instrumentation)
     private val power get() = instrumentation.targetContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val keyguard get() = instrumentation.targetContext.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
     private val origin = LatLng(longitude = -122.41926, latitude = 37.77734)
     private val destination = LatLng(longitude = -122.41142, latitude = 37.78590)
     private val active = mutableStateOf(false)
@@ -90,9 +92,10 @@ class NavigationLifecycleDeviceTest {
             assertEquals(true, foregroundService())
 
             device.sleep()
-            waitFor("Display goes to sleep") { !power.isInteractive }
+            waitFor("Display goes to sleep and keyguard shows") { !power.isInteractive && keyguard.isKeyguardLocked }
             val locked = advance(path, path.lastIndex / 2, path.lastIndex * 3 / 4, progress)
             assertFalse(power.isInteractive)
+            assertTrue(keyguard.isKeyguardLocked)
             assertTrue("Route progress must advance with display asleep", locked < home - 30)
             assertEquals(true, foregroundService())
 
