@@ -11,6 +11,8 @@ struct ChatThreadScrollView<Content: View>: View {
     @Environment(\.chatReadingActive) private var readingActive
     @Namespace private var coordinateSpace
     @State private var followsLatest = true
+    @State private var messageEnd: CGFloat?
+    @Environment(\.chatKeyboardPresented) private var keyboardPresented
     @State private var readerHasScrolled = false
     @State private var pinnedBeforeKeyboardResize: Bool?
     @GestureState private var dragging = false
@@ -66,6 +68,7 @@ struct ChatThreadScrollView<Content: View>: View {
                     pinnedBeforeKeyboardResize = nil
                 }
                 .onPreferenceChange(ChatThreadBottomKey.self) { bottom in
+                    messageEnd = bottom
                     // Only an actual scroll can release automatic following.
                     // Lazy rows/insets can temporarily have no end geometry
                     // during initial loading or keyboard/composer resizing.
@@ -74,6 +77,17 @@ struct ChatThreadScrollView<Content: View>: View {
                     if pinnedBeforeKeyboardResize == true && !dragging { return }
                     let visibleBottom = max(0, viewport.size.height - viewport.safeAreaInsets.bottom)
                     followsLatest = bottom >= 0 && bottom <= visibleBottom + 64
+                }
+                .overlay(alignment: .bottom) {
+                    // Show over established empty space. The scroll view, safe area
+                    // and composer keep their geometry as the celebration appears.
+                    let visibleBottom = viewport.size.height - viewport.safeAreaInsets.bottom
+                    if readingActive, !keyboardPresented, !dragging,
+                       let messageEnd, messageEnd >= 0, visibleBottom - messageEnd >= 70 {
+                        LevelCelebrationSlot()
+                            .padding(.bottom, KccSpacing.s2)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .onChange(of: latestMessageID, initial: true) { old, newest in
                     guard let newest, readingActive,

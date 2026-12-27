@@ -136,8 +136,8 @@ object EventCheckIn {
         window(event)?.contains(nowMillis) == true
 
     /**
-     * Whether the "Check in" action should be offered at all: the caller passes
-     * the member gate, the event is checkinable and positioned (a check-in with
+     * Whether the authenticated caller can use the check-in action: the event
+     * is checkinable and positioned (a check-in with
      * no event coordinates can never verify), and the window is open right now.
      *
      * PUBLISHED **or** COMPLETED — deliberately matching the server
@@ -148,12 +148,10 @@ object EventCheckIn {
      * cancelled or draft event is never checkinable, and neither is one with no pin.
      */
     fun canCheckIn(
-        passesMemberGate: Boolean,
         event: EventSummary,
         nowMillis: Long,
     ): Boolean =
-        passesMemberGate &&
-            (event.status == EventStatus.PUBLISHED || event.status == EventStatus.COMPLETED) &&
+        (event.status == EventStatus.PUBLISHED || event.status == EventStatus.COMPLETED) &&
             event.latitude != null &&
             event.longitude != null &&
             isWindowOpen(event, nowMillis)

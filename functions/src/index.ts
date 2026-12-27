@@ -1,3 +1,4 @@
+import * as levelTriggers from './levels/triggers';
 import { updateEpicLocation } from './notifications/epicLocation';
 import { onEpicCrownClaimed } from './crownHunt/epicAnnouncement';
 import { acknowledgeWave } from './live/acknowledgeWave';
@@ -1635,3 +1636,5 @@ export const chatReactionLifecycle = {
   clubArchived,
   cleanup: reactionCleanup,
 };
+
+export const levels = levelTriggers;

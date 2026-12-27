@@ -59,7 +59,7 @@ import { onCall } from '../access/callable';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { adminRtdb, db } from '../firebase';
-import { requirePaidActor } from '../shared/memberActor';
+import { requireActiveActor } from '../shared/memberActor';
 import { isPlausibleJump, isPositionFresh, isValidCoordinate } from '../crownHunt/crown-hunt-geo';
 import { evaluateClaimRisk } from '../crownHunt/crown-hunt-risk';
 import {
@@ -240,7 +240,7 @@ async function readLatestTrustedPosition(
 }
 
 export const checkIn = onCall(CALLABLE_OPTS, async (request): Promise<CheckInResponse> => {
-  const actor = await requirePaidActor(request);
+  const actor = await requireActiveActor(request);
 
   const parsed = parseCheckInInput(request.data);
   if (!parsed.ok) {

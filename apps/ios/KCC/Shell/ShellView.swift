@@ -124,6 +124,11 @@ struct ShellView: View {
     @AppStorage("kcc.location.initialMapExplanationShown") private var initialMapExplanationShown = false
     @State private var initialMapPermissionPrompt = false
     @State private var chatKeyboardPresented = false
+    @State private var levelProgress: LevelProgress?
+    @State private var levelAccount: String?
+    @State private var lastKnownLevel: Int?
+    @State private var celebration: LevelCelebrationCue?
+
     @State private var startDrivingGarage: GarageCoordinator?
     @State private var convoyManagementCoordinator: ConvoyManagementCoordinator?
     @State private var convoyAwareness = ConvoyAwarenessCoordinator()
@@ -204,6 +209,14 @@ struct ShellView: View {
         shellWithNavigation
             .modifier(ChatKeyboardObserver(isPresented: $chatKeyboardPresented))
             .environment(\.chatKeyboardPresented, chatKeyboardPresented)
+            .environment(\.currentLevelProgress, levelAccount == signedInUid ? levelProgress : nil)
+            .task(id: levelAccessUid) { await observeLevelProgress() }
+            .task(id: scenePhase == .active ? levelAccessUid : nil) {
+                guard scenePhase == .active, levelAccessUid != nil,
+                      let functions = KccFunctionsClient.createIfAvailable() else { return }
+                _ = try? await functions.call("levels-recordDailyOpen", payload: [:])
+            }
+            .environment(\.levelCelebration, celebrationOffer)
             .task(id: signedInUid) { await wireFeatures() }
             .task(id: signedInUid) {
                 openPendingPushDeepLink()
@@ -471,6 +484,12 @@ struct ShellView: View {
         .overlay {
             if let route = routes.current {
                 routeHost(for: route)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if mapHomeChromeVisible, notificationsCoordinator?.convoyInvitation == nil {
+                LevelCelebrationSlot()
+                    .padding(.bottom, invitationFooterHeight + mapSessionHeight + KccSpacing.s3)
             }
         }
         .eraseToAnyView()
@@ -1808,10 +1827,23 @@ struct ShellView: View {
                 onSignOut: { endDeletionSession() },
                 onBack: { routes = routes.poppingOne() },
                 onOpenPoints: { routes = routes.opening(.points) },
+                onFindEvents: { routes = routes.opening(.events) },
+                onOpenGarage: {
+                    routes = .empty
+                    selectedTab = .garage
+                },
                 onOpenDrives: { routes = routes.opening(.myDrives) },
                 onOpenWhatsNew: { routes = routes.opening(.whatsNew) },
                 onOpenAccountDeletion: { routes = routes.opening(.accountDeletion) }
             )
+            .overlay(alignment: .topTrailing) {
+                LevelCelebrationSlot()
+                    .lineLimit(1)
+                    .padding(.trailing, KccSpacing.s4)
+                    .frame(height: 48)
+                    .frame(maxWidth: 182, alignment: .trailing)
+                    .allowsHitTesting(false)
+            }
         case .clubs:
             routeNavigation {
                 ClubsScreen(coordinator: clubsCoordinator, initialClubID: clubDeepLinkID,
@@ -2123,6 +2155,49 @@ struct ShellView: View {
                 if !presented { whatsNewCoordinator.acknowledge() }
             }
         )
+    }
+
+    private var levelAccessUid: String? { access.isRestricted ? nil : signedInUid }
+
+    private var celebrationOffer: LevelCelebrationOffer? {
+        guard let uid = levelAccount, uid == levelAccessUid, let celebration,
+              scenePhase == .active, navigationDestination == nil,
+              !updatePromptSuppressedForDriving else { return nil }
+        return LevelCelebrationOffer(
+            cue: celebration,
+            finish: { finished in
+                guard levelAccount == uid, self.celebration == finished else { return }
+                let acknowledged = levelProgress?.level ?? finished.level
+                UserDefaults.standard.set(acknowledged, forKey: "levelCelebrationSeen.\(uid)")
+                if finished.showsStartLevel {
+                    UserDefaults.standard.set(true, forKey: "levelStartSeen.\(uid)")
+                }
+                self.celebration = nil
+            }
+        )
+    }
+
+    private func observeLevelProgress() async {
+        let uid = levelAccessUid
+        levelAccount = uid
+        levelProgress = nil
+        celebration = nil
+        lastKnownLevel = nil
+        guard let uid else { return }
+        let preference = "levelCelebrationSeen.\(uid)"
+        lastKnownLevel = UserDefaults.standard.object(forKey: preference) as? Int
+        for await update in FirebaseLevelProgress.updates(uid: uid) {
+            guard !Task.isCancelled, levelAccount == uid else { return }
+            levelProgress = update
+            guard let update else { continue }
+            if let cue = LevelCelebrationCue.pending(
+                progress: update, previousLevel: lastKnownLevel,
+                startSummarySeen: UserDefaults.standard.bool(forKey: "levelStartSeen.\(uid)")
+            ) {
+                celebration = cue
+            }
+            lastKnownLevel = max(lastKnownLevel ?? 0, update.level)
+        }
     }
 
     private var updatePromptSuppressedForDriving: Bool {

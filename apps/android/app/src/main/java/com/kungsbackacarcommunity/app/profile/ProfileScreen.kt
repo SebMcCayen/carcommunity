@@ -54,6 +54,11 @@ import com.kungsbackacarcommunity.app.design.KccSpacing
 import com.kungsbackacarcommunity.app.design.KccTheme
 import com.kungsbackacarcommunity.app.media.ImageUploadStatus
 import com.kungsbackacarcommunity.app.points.PointsEntry
+import com.kungsbackacarcommunity.app.levels.LevelAvatarFrame
+import com.kungsbackacarcommunity.app.levels.LocalLevelProgress
+import com.kungsbackacarcommunity.app.levels.MemberShield
+import com.kungsbackacarcommunity.app.levels.MemberShieldBadge
+import com.kungsbackacarcommunity.app.levels.ProfileLevelCard
 import com.kungsbackacarcommunity.app.shell.AeroPage
 
 /**
@@ -106,6 +111,8 @@ fun ProfileScreen(
     // Optional already-authorized owner main-car path. Host owns lazy garage observation.
     coverImagePath: String? = null,
     ownWarningUid: String? = null,
+    onOpenLevelEvents: (() -> Unit)? = null,
+    onOpenLevelGarage: (() -> Unit)? = null,
 ) {
     var editing by remember { mutableStateOf(false) }
     var nameField by remember { mutableStateOf("") }
@@ -227,6 +234,9 @@ fun ProfileScreen(
                     Text(stringResource(R.string.profile_editButton))
                 }
 
+                LocalLevelProgress.current?.let {
+                    ProfileLevelCard(it, onOpenEvents = onOpenLevelEvents, onOpenGarage = onOpenLevelGarage)
+                }
                 ownWarningUid?.let { AccountWarningsSection(it) }
                 ProfilePointsSection(
                     balance = pointsBalance,
@@ -275,8 +285,7 @@ private fun ProfileIdentitySection(
             verticalArrangement = Arrangement.spacedBy(KccSpacing.s3),
         ) {
             AvatarSection(
-                supporterBadgeVisible = profile?.supporterBadge?.visible == true,
-                clubBadge = profile?.clubBadge,
+                level = profile?.level,
                 avatarUrl = avatarUrl,
                 uploadStatus = uploadStatus,
                 onChangeAvatar = onChangeAvatar,
@@ -289,13 +298,20 @@ private fun ProfileIdentitySection(
                     handles = profile?.social ?: SocialHandles.EMPTY,
                     modifier = Modifier.align(Alignment.Start),
                 )
-                Text(
-                    text = profile?.displayName?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.profile_emptyDisplayName),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.align(Alignment.Start),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(KccSpacing.s2)) {
+                    Text(
+                        text = profile?.displayName?.takeIf { it.isNotBlank() }
+                            ?: stringResource(R.string.profile_emptyDisplayName),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    profile?.let {
+                        MemberShield.visible(it.supporterBadge, it.plusBadge)?.let { shield ->
+                            MemberShieldBadge(shield, withTitle = true)
+                        }
+                    }
+                }
                 ProfileClubAffiliation(profile?.clubBadge)
                 Text(
                     text = profile?.bio?.takeIf { it.isNotBlank() }
@@ -310,8 +326,7 @@ private fun ProfileIdentitySection(
 
 @Composable
 private fun AvatarSection(
-    supporterBadgeVisible: Boolean,
-    clubBadge: ClubBadge?,
+    level: Int?,
     avatarUrl: String?,
     uploadStatus: ImageUploadStatus,
     onChangeAvatar: (() -> Unit)?,
@@ -324,8 +339,8 @@ private fun AvatarSection(
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(KccSpacing.s2),
     ) {
-        ProfileVehicleHero(coverImagePath) {
-        SupporterAvatarFrame(supporterBadgeVisible, clubBadge) {
+        ProfileVehicleHero(coverImagePath, celebrate = !centered) {
+        LevelAvatarFrame(level) {
             Box(
                 modifier = Modifier
                     .size(112.dp)

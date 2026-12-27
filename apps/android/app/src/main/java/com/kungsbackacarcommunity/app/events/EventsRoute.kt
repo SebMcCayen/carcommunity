@@ -77,7 +77,6 @@ fun EventsRoute(
     passesMemberGate: Boolean,
     // Full details and RSVP are free; identities require verified paid/admin access.
     canViewAttendees: Boolean = false,
-    isPaidSubscriber: Boolean = false,
     // Opens the subscription screen from the detail's upgrade prompt. Null leaves
     // the prompt informational (config-less build).
     onUpgrade: (() -> Unit)? = null,
@@ -551,7 +550,7 @@ fun EventsRoute(
         }
     }
     val checkInAvailable =
-        event != null && EventCheckIn.canCheckIn(isPaidSubscriber, event, nowMillis)
+        event != null && EventCheckIn.canCheckIn(event, nowMillis)
 
     // --- Navigate / calendar / share wiring ---
     val hasMapToken = stringResource(R.string.mapbox_access_token).isNotBlank()
@@ -725,8 +724,8 @@ fun EventsRoute(
         attendance = attendance,
         firstSampleAtMillis = firstSampleAtMillis,
         onCheckIn = {
-            if (isPaidSubscriber) {
-                event?.let { current -> scope.launch { checkInCoordinator.checkIn(current) } }
+            event?.takeIf { EventCheckIn.canCheckIn(it, System.currentTimeMillis()) }?.let { current ->
+                scope.launch { checkInCoordinator.checkIn(current) }
             }
         },
         onNavigate = onNavigate,

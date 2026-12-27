@@ -91,7 +91,8 @@ Detta dokument är den låsta produktsanningen för `carcommunity` och ska anvä
 - Godkänd åtkomstpolicy 2026-09-05: fullständiga publicerade eventdetaljer, RSVP,
   vänner, DM, communitychatt, konvojer/gruppkörning, sparande av körningar,
   incidentrapportering och körstatistik är gratis för inloggade, ej begränsade konton.
-- Plus ger eventincheckning, deltagarnamn och partnernas medlemserbjudanden.
+- Verifierad incheckning är tillgänglig för alla inloggade, ej begränsade konton.
+- Plus ger deltagarnamn och partnernas medlemserbjudanden.
   Supporter ska vara en verifierbar superset av samtliga Plus-förmågor.
 - Körstatistik omfattar alla behållna egna körningar på samtliga nivåer; den ger inte
   utökad åtkomst till enskilda historikposter eller rutter. Efter avslutad betald period
@@ -138,7 +139,7 @@ Detta dokument är den låsta produktsanningen för `carcommunity` och ska anvä
 
 - Alla inloggade, ej begränsade användare får läsa fullständiga publicerade eventdetaljer
   och svara på RSVP. Deltagarnamn är betalda; antal deltagare får visas gratis.
-- Eventincheckning kräver aktiv Plus/Supporter och befintliga plats-/tidskontroller.
+- Inloggade, ej begränsade konton kan checka in och verifiera närvaro. Plats- och tidskontroller gäller för alla nivåer.
 - Nya eventannonser är läsbara för alla nivåer. Endast administratörer får skriva
   manuella annonser; backend får automatiskt annonsera publicerade medlemsevent.
   Notispreferenser, blockering, publiceringsstatus och idempotens respekteras.

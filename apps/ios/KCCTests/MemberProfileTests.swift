@@ -127,7 +127,7 @@ struct MemberProfileTests {
     }
 
     private static func content() -> MemberProfileContent {
-        MemberProfileContent(profile: Self.profile(), vehicles: [], badges: .available([]), pointsBalance: 0)
+        MemberProfileContent(profile: Self.profile(), vehicles: [], badges: .available([]))
     }
 }
 

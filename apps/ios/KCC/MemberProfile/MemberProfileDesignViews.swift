@@ -3,7 +3,6 @@ import SwiftUI
 /// Receives only the existing public projection and already-resolved avatar.
 struct MemberProfileHeader: View {
     let profile: MemberProfile
-    let pointsBalance: Int64
     let avatarURL: URL?
 
     var body: some View {
@@ -17,14 +16,17 @@ struct MemberProfileHeader: View {
                         .background(KccTheme.subtle)
                 }
             }
-            .frame(width: 92, height: 92).clipShape(Circle()).accessibilityHidden(true)
-            Text(verbatim: profile.displayName.trimmedNonBlank ?? String(localized: "memberProfile.unknownMember"))
-                .font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            SocialFlow {
-                Image(systemName: "crown.fill").foregroundStyle(KccTheme.driver).accessibilityHidden(true)
-                Text(verbatim: FriendPointsFormat.grouped(pointsBalance)).font(.title.bold())
-                Text("profile.pointsTitle").font(.body).foregroundStyle(KccTheme.secondary)
+            .frame(width: 92, height: 92)
+            .clipShape(Circle())
+            .modifier(RoyalRacingAvatarFrame(level: profile.levelIdentity.level))
+            .accessibilityHidden(true)
+            ProfileIdentityLine(
+                name: profile.displayName.trimmedNonBlank ?? String(localized: "memberProfile.unknownMember"),
+                identity: profile.levelIdentity
+            )
+            if let club = profile.levelIdentity.club { LevelClubLine(club: club) }
+            if let level = profile.levelIdentity.level {
+                LevelNumber(level: level).font(.subheadline.bold()).foregroundStyle(KccTheme.driver)
             }
             if let bio = profile.bio.trimmedNonBlank {
                 Text(verbatim: bio).font(.body).fixedSize(horizontal: false, vertical: true)

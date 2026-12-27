@@ -80,8 +80,8 @@ const val EVENT_DETAIL_GROUP_DRIVE_TAG = "event_detail_group_drive"
 
 /**
  * Event identity, RSVP and contextual actions precede the longer description.
- * Full details and RSVP stay free for eligible accounts. Attendee identities and
- * check-in retain their independent paid/server gates from the route.
+ * Full details, RSVP and verified check-in are available to active accounts.
+ * Attendee identities retain their dedicated entitlement check.
  */
 @Composable
 fun EventDetailScreen(
@@ -1068,7 +1068,7 @@ private fun DetailCard(detail: EventDetail?) {
     }
 }
 
-/** Explains the paid attendee-name and check-in benefits; full details stay free. */
+/** Explains the attendee-name benefit and free event features. */
 @Composable
 private fun UpgradeCard(onUpgrade: (() -> Unit)?) {
     Card(

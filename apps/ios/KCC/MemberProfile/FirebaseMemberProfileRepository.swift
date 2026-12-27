@@ -23,12 +23,10 @@ final class FirebaseMemberProfileRepository: MemberProfileRepository, @unchecked
 
             async let vehicles = loadVehicles(uid: uid)
             async let badges = loadBadges(uid: uid)
-            async let points = loadPoints(uid: uid)
             return await .loaded(MemberProfileContent(
                 profile: profile,
                 vehicles: vehicles,
-                badges: badges,
-                pointsBalance: points
+                badges: badges
             ))
         } catch is CancellationError {
             return .failed
@@ -62,13 +60,6 @@ final class FirebaseMemberProfileRepository: MemberProfileRepository, @unchecked
         } catch let error as NSError {
             return error.code == FirestoreErrorCode.permissionDenied.rawValue ? .unavailable : .failed
         }
-    }
-
-    private func loadPoints(uid: String) async -> Int64 {
-        guard let snapshot = try? await firestore.collection("pointsLedger").document(uid).getDocument(),
-              snapshot.exists
-        else { return 0 }
-        return (snapshot.get("balance") as? NSNumber)?.int64Value ?? 0
     }
 
     private static let lock = NSLock()

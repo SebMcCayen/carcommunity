@@ -19,7 +19,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminAuth, db } from '../firebase';
 import { applyPrivilegeChange, computeUpdatedClaims } from '../admin/claims-core';
-import { supporterBadgeEligible } from './supporter-badge-core';
+import { plusBadgeEligible, supporterBadgeEligible } from './supporter-badge-core';
 import { membershipMapRingProjection } from './map-ring-core';
 import {
   reserveAppleReconciliation,
@@ -99,6 +99,7 @@ export async function applyEntitlement(
         {
           activeMember: active,
           supporterBadgeEligible: supporterBadgeEligible(input, new Date()),
+          plusBadgeEligible: plusBadgeEligible(input, new Date()),
           membershipMapRingEligible: ring.membershipMapRingEligible,
           updatedAt: FieldValue.serverTimestamp(),
         },

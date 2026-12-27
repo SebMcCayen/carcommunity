@@ -414,6 +414,8 @@
 		D2A0823D21A0A264FBF2DCB5 /* FeatureFlagsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BFA82E78E8D9398E6214520 /* FeatureFlagsTests.swift */; };
 		D2EFC0F4DF5661A75C3D46BF /* ChannelChatCoordinatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4EA9223DC573C164B3CA268 /* ChannelChatCoordinatorTests.swift */; };
 		D316EE007B410D96AA4F0DC3 /* FirebaseUserProfileRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC183FCE8F1C3FAFC61A5784 /* FirebaseUserProfileRepository.swift */; };
+		62857BA7E33E0D2AD81C559E /* LevelPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9376C8259A185897062E23DC /* LevelPresentation.swift */; };
+		E617E9CE79084D2F884E9B4A /* LevelProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 024BAE5C2A139D1136F8D538 /* LevelProgress.swift */; };
 		D466626B510C9EB9775AA226 /* SettingsDesignViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 410A701D10E041DD5EA809D4 /* SettingsDesignViews.swift */; };
 		D5EC10EC42AE496D9A3EFDAF /* CrownHuntBoardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8A14E33FEF8557066A6A12 /* CrownHuntBoardTests.swift */; };
 		D659C88AFC97CAF9AB1DCB5A /* PerkShopModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44885EC0E783DC6F01B6A2FE /* PerkShopModels.swift */; };
@@ -936,6 +938,8 @@
 		DB62262FD1AEE1241B1630D7 /* ConvoyDesignViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConvoyDesignViews.swift; sourceTree = "<group>"; };
 		DBB0E5063B829CE367B7EB40 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		DC183FCE8F1C3FAFC61A5784 /* FirebaseUserProfileRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseUserProfileRepository.swift; sourceTree = "<group>"; };
+		9376C8259A185897062E23DC /* LevelPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelPresentation.swift; sourceTree = "<group>"; };
+		024BAE5C2A139D1136F8D538 /* LevelProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelProgress.swift; sourceTree = "<group>"; };
 		DC1B03B152F0EF9C1349297A /* SavedPlacesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedPlacesStore.swift; sourceTree = "<group>"; };
 		DCBE9BB86E83875AAB513A20 /* RoadCameraModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadCameraModels.swift; sourceTree = "<group>"; };
 		DCF1CA6EB265BC42ECBD011A /* CrownHuntComposition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrownHuntComposition.swift; sourceTree = "<group>"; };
@@ -1590,6 +1594,8 @@
 			isa = PBXGroup;
 			children = (
 				DC183FCE8F1C3FAFC61A5784 /* FirebaseUserProfileRepository.swift */,
+				9376C8259A185897062E23DC /* LevelPresentation.swift */,
+				024BAE5C2A139D1136F8D538 /* LevelProgress.swift */,
 				6C4A684F2E228EDA44F3221F /* ProfileCoordinator.swift */,
 				8BB59423CCA69E860B1A7751 /* ProfileEditing.swift */,
 				FB441023956278A385F340CC /* ProfilePointsSection.swift */,
@@ -2298,6 +2304,8 @@
 				B69A0CDD776D80287AF1B05D /* FirebasePointsRepository.swift in Sources */,
 				670A07E96AE50E55214F6384 /* FirebasePrivacySettingsRepository.swift in Sources */,
 				D316EE007B410D96AA4F0DC3 /* FirebaseUserProfileRepository.swift in Sources */,
+				62857BA7E33E0D2AD81C559E /* LevelPresentation.swift in Sources */,
+				E617E9CE79084D2F884E9B4A /* LevelProgress.swift in Sources */,
 				E86EEC71824816B74E6381FB /* FirebaseVehiclesRepository.swift in Sources */,
 				BBED38FE16A7A4FF0645DBEA /* FollowMeTrail.swift in Sources */,
 				8B75BDB3A7C902502757F3E3 /* FriendsCoordinator.swift in Sources */,

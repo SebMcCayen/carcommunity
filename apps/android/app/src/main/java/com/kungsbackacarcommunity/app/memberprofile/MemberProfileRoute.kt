@@ -107,7 +107,7 @@ fun MemberProfileRoute(
     val loaded = state as? MemberProfileState.Loaded
     val displayedState = if (loaded != null) {
         val badges by remember(repository, targetUid) { repository.observeAvatarBadges(targetUid) }
-            .collectAsState(initial = MemberAvatarBadges(loaded.profile.supporterBadge, loaded.profile.clubBadge))
+            .collectAsState(initial = MemberAvatarBadges(loaded.profile.supporterBadge, loaded.profile.clubBadge, loaded.profile.level, loaded.profile.plusBadge))
         loaded.copy(profile = badges.applyTo(loaded.profile))
     } else state
 

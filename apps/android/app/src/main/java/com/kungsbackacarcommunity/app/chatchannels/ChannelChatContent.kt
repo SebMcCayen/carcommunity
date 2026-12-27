@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -51,12 +53,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -97,6 +102,12 @@ import com.kungsbackacarcommunity.app.chattime.rememberChatDateContext
 import com.kungsbackacarcommunity.app.design.KccRadius
 import com.kungsbackacarcommunity.app.design.KccSpacing
 import com.kungsbackacarcommunity.app.location.GeoLinks
+import com.kungsbackacarcommunity.app.levels.ChatClubLine
+import com.kungsbackacarcommunity.app.levels.ChatMemberLevel
+import com.kungsbackacarcommunity.app.levels.LevelAvatarFrame
+import com.kungsbackacarcommunity.app.levels.LevelCelebration
+import com.kungsbackacarcommunity.app.levels.LocalLevelCelebration
+import com.kungsbackacarcommunity.app.levels.rememberSenderBadges
 import com.kungsbackacarcommunity.app.media.rememberStorageImageUrl
 import com.kungsbackacarcommunity.app.moderation.BlockConfirmDialog
 import com.kungsbackacarcommunity.app.moderation.ChatSurface
@@ -382,6 +393,7 @@ fun ChannelChatContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.align(Alignment.Center),
                 )
+                LevelCelebration(Modifier.align(Alignment.BottomCenter))
             } else {
                 ChannelMessageList(
                     protectCommunity = protectCommunity,
@@ -894,9 +906,10 @@ internal fun ChannelMessageList(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(KccSpacing.s2),
     ) {
         if (canLoadOlder || isLoadingOlder) {
@@ -964,6 +977,26 @@ internal fun ChannelMessageList(
             }
         }
     }
+        CelebrateInMessageGap(listState, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun CelebrateInMessageGap(listState: LazyListState, modifier: Modifier) {
+    if (LocalLevelCelebration.current == null) return
+
+    val requiredGap = with(LocalDensity.current) { (78.dp * fontScale).roundToPx() }
+    // Lazy list layout info changes on each measure. Only invalidate the
+    // overlay when the amount of free space crosses the visibility threshold.
+    val hasSpace by remember(listState, requiredGap) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()
+            last != null && !listState.isScrollInProgress &&
+                layout.viewportEndOffset - (last.offset + last.size) >= requiredGap
+        }
+    }
+    if (hasSpace) LevelCelebration(modifier)
 }
 
 @Composable
@@ -1040,11 +1073,12 @@ private fun ChannelMessageRow(
             { it(message.senderUid) }
         }
     val senderName = message.senderDisplayName ?: stringResource(R.string.channel_unknownSender)
+    val badges = if (showSender) rememberSenderBadges(message.senderUid) else null
     Row(
         modifier = Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoView),
         horizontalArrangement = Arrangement.spacedBy(KccSpacing.s2),
     ) {
-        if (showSender) SenderAvatar(
+        if (showSender) LevelAvatarFrame(badges?.level, compact = true) { SenderAvatar(
             avatarPath = message.senderAvatarPath,
             // The avatar image is decorative while inert — the sender name sits
             // right next to it — but once it becomes a button it has to carry its
@@ -1065,8 +1099,8 @@ private fun ChannelMessageRow(
                 } else {
                     Modifier
                 },
-        )
-        else Spacer(Modifier.size(32.dp))
+        ) }
+        else Spacer(Modifier.size(48.dp))
         Column(Modifier.weight(1f)) {
             // Sender name and time share the header line above the bubble, the
             // conventional group-chat header. Only the NAME is the profile tap
@@ -1077,17 +1111,19 @@ private fun ChannelMessageRow(
             ) {
                 Text(
                     text = senderName,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.chatAccentTextColor(MaterialTheme.colorScheme.background),
-                    modifier =
-                        if (openProfile != null) {
-                            Modifier.clickable(role = Role.Button, onClick = openProfile)
-                        } else {
-                            Modifier
-                        },
+                    modifier = Modifier.weight(1f, fill = false).then(
+                        if (openProfile != null) Modifier.clickable(role = Role.Button, onClick = openProfile)
+                        else Modifier,
+                    ),
                 )
+                ChatMemberLevel(badges)
                 MessageTimeText(millis = message.createdAtMillis, dates = dates)
             }
+            if (showSender) ChatClubLine(badges?.clubBadge)
             ChannelBubble(
                 collapsedBodyLines = collapsedBodyLines,
                 message = message,

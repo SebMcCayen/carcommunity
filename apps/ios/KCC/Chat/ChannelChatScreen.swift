@@ -101,6 +101,11 @@ struct ChannelChatScreen: View {
             loadingState
         } else if coordinator.messages.isEmpty {
             emptyState
+                .overlay(alignment: .bottom) {
+                    if readingActive {
+                        LevelCelebrationSlot().padding(.bottom, KccSpacing.s2)
+                    }
+                }
         } else {
             messageList(coordinator)
         }
@@ -354,6 +359,7 @@ struct MessageRow: View {
     var collapsedLines: Int?
     let coordinator: ChannelChatCoordinator?
     let onViewProfile: ((String, String?) -> Void)?
+    @Environment(\.chatReadingActive) private var readingActive
 
     init(
         message: ChannelMessage,
@@ -385,24 +391,31 @@ struct MessageRow: View {
             .padding(.vertical, KccSpacing.s2)
             .frame(maxWidth: .infinity)
         } else {
-            ordinaryMessage
+            ChatSenderIdentityReader(senderUid: identityUid) { profile in
+                ordinaryMessage(identity: profile?.levelIdentity)
+            }
         }
     }
 
-    private var ordinaryMessage: some View {
+    private var identityUid: String? {
+        guard readingActive, showSender, coordinator?.currentUserId != nil,
+              !message.senderUid.isEmpty, !message.senderUid.contains("/") else { return nil }
+        return message.senderUid
+    }
+
+    private func ordinaryMessage(identity: PublicLevelIdentity?) -> some View {
         HStack(alignment: .top, spacing: 0) {
             if !isOwn {
                 if showSender {
-                    senderAvatar
+                    senderAvatar(identity: identity)
                 } else {
                     Color.clear.frame(width: 44, height: 1).accessibilityHidden(true)
                 }
             }
             VStack(alignment: isOwn ? .trailing : .leading, spacing: KccSpacing.s1) {
-                if !isOwn && showSender {
-                    senderNameView
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(KccChatColors.readingAccent)
+                if showSender {
+                    CompactChatIdentity(identity: identity, date: message.createdAt, name: Text(verbatim: senderName),
+                                        alignment: isOwn ? .trailing : .leading, onOpenProfile: openProfile)
                 }
                 if let reply = message.replyTo {
                     Text(reply.textPreview)
@@ -418,7 +431,7 @@ struct MessageRow: View {
                     .background(isOwn ? KccPalette.crownGold : KccTheme.surface)
                     .foregroundStyle(isOwn ? KccTheme.onGold : KccTheme.text)
                     .clipShape(RoundedRectangle(cornerRadius: KccRadius.md))
-                if let timestamp = message.createdAt {
+                if !showSender, let timestamp = message.createdAt {
                     Text(timestamp, style: .time).font(.caption).foregroundStyle(KccTheme.secondary)
                 }
                 statusLine
@@ -439,8 +452,9 @@ struct MessageRow: View {
     }
 
     @ViewBuilder
-    private var senderAvatar: some View {
+    private func senderAvatar(identity: PublicLevelIdentity?) -> some View {
         let avatar = ChannelSenderAvatar(avatarPath: message.senderAvatarPath, coordinator: coordinator)
+            .modifier(RoyalRacingAvatarFrame(level: identity?.level, compact: true))
             .frame(width: 44, height: 44, alignment: .topLeading)
         if let openProfile {
             Button(action: openProfile) {

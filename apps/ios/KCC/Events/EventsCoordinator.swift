@@ -154,8 +154,7 @@ final class EventsCoordinator {
             eventId: eventId,
             eventChatRepository: eventChatRepository,
             groupDriveRepository: groupDriveRepository,
-            locationProvider: locationProvider,
-            subscriptionRepository: subscriptionRepository
+            locationProvider: locationProvider
         )
     }
 

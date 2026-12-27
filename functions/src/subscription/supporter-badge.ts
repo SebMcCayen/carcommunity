@@ -1,6 +1,6 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../firebase';
-import { supporterBadgeEligible } from './supporter-badge-core';
+import { plusBadgeEligible, supporterBadgeEligible } from './supporter-badge-core';
 import { membershipMapRingProjection } from './map-ring-core';
 
 /** Re-read in a transaction so a concurrent renewal/downgrade wins on retry.
@@ -29,6 +29,7 @@ export async function reconcileSupporterBadge(uid: string): Promise<void> {
     };
     const now = new Date();
     const eligible = supporterBadgeEligible(record, now);
+    const plusEligible = plusBadgeEligible(record, now);
     const ring = membershipMapRingProjection(record, now, uid);
     const storedRefresh = subscription.get('mapRingRefreshAt');
     const refreshMatches = ring.refreshAt === null
@@ -40,10 +41,12 @@ export async function reconcileSupporterBadge(uid: string): Promise<void> {
     }
     if (
       profile.get('supporterBadgeEligible') !== eligible ||
+      profile.get('plusBadgeEligible') !== plusEligible ||
       profile.get('membershipMapRingEligible') !== ring.membershipMapRingEligible
     ) {
       tx.update(profileRef, {
         supporterBadgeEligible: eligible,
+        plusBadgeEligible: plusEligible,
         membershipMapRingEligible: ring.membershipMapRingEligible,
         updatedAt: FieldValue.serverTimestamp(),
       });

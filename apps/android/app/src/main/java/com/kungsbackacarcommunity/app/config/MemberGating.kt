@@ -2,8 +2,8 @@ package com.kungsbackacarcommunity.app.config
 
 /**
  * Legacy UI compatibility only. Keep ENABLED false. Approved free features use
- * explicit active-account access; paid check-in, attendee identities and partner
- * offers use narrow entitlement checks. Crown Hunt is free with tiered daily KP.
+ * explicit active-account access. Attendee identities and partner offers use
+ * narrow entitlement checks. Crown Hunt is free with tiered daily KP.
  * Never enable a blanket paywall to roll out those benefits. Backend rules remain
  * authoritative; see docs/play/subscription-access-rollout.md.
  */

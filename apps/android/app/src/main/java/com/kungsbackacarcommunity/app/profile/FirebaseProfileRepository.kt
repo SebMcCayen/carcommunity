@@ -52,6 +52,8 @@ class FirebaseProfileRepository private constructor(
                                 snapshot.get("membershipMapRingEligible"),
                                 snapshot.get("showMembershipMapRing"),
                             ),
+                            level = com.kungsbackacarcommunity.app.levels.publicLevel(snapshot.get("level")),
+                            plusBadge = SupporterBadge.fromFields(snapshot.get("plusBadgeEligible"), snapshot.get("showPlusBadge")),
                             supporterBadge = SupporterBadge.fromFields(
                                 snapshot.get("supporterBadgeEligible"), snapshot.get("showSupporterBadge"),
                             ),
@@ -110,6 +112,10 @@ class FirebaseProfileRepository private constructor(
                 "updatedAt" to FieldValue.serverTimestamp(),
             ),
         )
+    }
+
+    override suspend fun updateShowPlusBadge(uid: String, show: Boolean) {
+        writeUser(uid, mapOf("showPlusBadge" to show, "updatedAt" to FieldValue.serverTimestamp()))
     }
 
     override suspend fun updateShowSupporterBadge(uid: String, show: Boolean) {

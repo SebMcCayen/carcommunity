@@ -80,10 +80,10 @@ export interface RecordDailyOpenResponse {
  * increment. Exactness at the boundary does not matter — the goal is to stop
  * a runaway client, and the idempotency key already caps the AWARD at one.
  */
-async function enforceRateLimit(uid: string, nowMs: number): Promise<void> {
+export async function enforceDailyOpenRateLimit(uid: string, nowMs: number, action = RATE_LIMIT_ACTION): Promise<void> {
   const ref = db
     .collection(ECONOMY_RATE_LIMIT_COLLECTION)
-    .doc(economyRateLimitDocId(uid, RATE_LIMIT_ACTION, nowMs));
+    .doc(economyRateLimitDocId(uid, action, nowMs));
   const snap = await ref.get();
   // Degrades a corrupt counter to 0. A bare `typeof === 'number'` would let a
   // stored NaN or Infinity through, and both compare false against the
@@ -95,7 +95,7 @@ async function enforceRateLimit(uid: string, nowMs: number): Promise<void> {
   await ref.set(
     {
       uid,
-      action: RATE_LIMIT_ACTION,
+      action,
       count: FieldValue.increment(1),
       expireAt: Timestamp.fromDate(economyRateLimitExpiry(nowMs)),
     },
@@ -159,7 +159,7 @@ export const recordDailyOpen = onCall(
     }
 
     const now = new Date();
-    await enforceRateLimit(actor.uid, now.getTime());
+    await enforceDailyOpenRateLimit(actor.uid, now.getTime());
 
     const decision = await advanceStreak(actor.uid, now);
     const idempotencyKey = economyIdempotencyKey('daily_open', actor.uid, decision.day);

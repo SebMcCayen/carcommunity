@@ -58,9 +58,8 @@ class ProfileClubBadgeTest {
                 )
             }
         }
-        compose.onNodeWithTag("club_avatar_badge").assertIsDisplayed()
         compose.onNodeWithText(label()).assertIsDisplayed().assertHasNoClickAction()
-        compose.onNodeWithTag("supporter_avatar_crown").assertIsDisplayed()
+        compose.onNodeWithTag("membership_shield_supporter").assertIsDisplayed()
         compose.onNodeWithText(str(R.string.profile_editButton)).performScrollTo().performClick()
         compose.onNodeWithText(str(R.string.profile_saveButton)).performScrollTo().performClick()
         assertEquals(Triple("Ada", "Car enthusiast", SocialHandles.EMPTY), saved)
@@ -77,12 +76,11 @@ class ProfileClubBadgeTest {
                 )
             }
         }
-        compose.onNodeWithTag("club_avatar_badge").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(label()).performScrollTo().assertIsDisplayed()
         compose.runOnIdle { profile.value = profile.value.copy(clubBadge = null) }
         compose.onNodeWithTag("club_avatar_badge").assertDoesNotExist()
         compose.onNodeWithTag("profile_club_affiliation").assertDoesNotExist()
-        compose.onNodeWithTag("supporter_avatar_crown").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("membership_shield_supporter").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun ownerWithoutMembershipShowsNoAffiliationUntilPublicProjectionArrives() {

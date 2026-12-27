@@ -11,6 +11,23 @@ struct MemberProfile: Equatable, Sendable {
     let instagram: String?
     let youtube: String?
     let createdAt: Date?
+    let levelIdentity: PublicLevelIdentity
+
+    init(
+        uid: String, displayName: String?, bio: String?, avatarPath: String?,
+        facebook: String?, instagram: String?, youtube: String?, createdAt: Date?,
+        levelIdentity: PublicLevelIdentity = .init()
+    ) {
+        self.uid = uid
+        self.displayName = displayName
+        self.bio = bio
+        self.avatarPath = avatarPath
+        self.facebook = facebook
+        self.instagram = instagram
+        self.youtube = youtube
+        self.createdAt = createdAt
+        self.levelIdentity = levelIdentity
+    }
 
     static func fromMap(uid: String, map: [String: Any]) -> MemberProfile? {
         guard !uid.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -22,7 +39,8 @@ struct MemberProfile: Equatable, Sendable {
             facebook: map["facebook"] as? String,
             instagram: map["instagram"] as? String,
             youtube: map["youtube"] as? String,
-            createdAt: map["createdAt"] as? Date
+            createdAt: map["createdAt"] as? Date,
+            levelIdentity: PublicLevelIdentity.fromMap(map)
         )
     }
 }
@@ -37,7 +55,6 @@ struct MemberProfileContent: Equatable, Sendable {
     let profile: MemberProfile
     let vehicles: [Vehicle]
     let badges: PublicBadges
-    let pointsBalance: Int64
 }
 
 enum MemberProfileResult: Equatable, Sendable {

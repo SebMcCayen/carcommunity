@@ -207,7 +207,7 @@ final class EventManagementTests: XCTestCase {
     }
 
     @MainActor
-    func testEventsCoordinatorUsesAuthoritativePaidTierForCheckIn() async {
+    func testEventsCoordinatorUsesAuthoritativePaidTierForGroupDriving() async {
         let paid = StoredSubscription(
             tier: "plus", status: "active", entitlement: "member_monthly", userId: "viewer"
         )
@@ -233,30 +233,6 @@ final class EventManagementTests: XCTestCase {
     }
 
     @MainActor
-    func testOpenDetailTracksPaidEntitlementLiveAndFailsClosed() async {
-        let repository = FakeRepository()
-        repository.eventValue = positionedEvent()
-        let subscriptions = FakeSubscriptionRepository(nil)
-        let provider = StubLocationProvider(authorization: .whileInUse)
-        let coordinator = EventDetailCoordinator(
-            repository: repository,
-            eventId: "e1",
-            locationProvider: provider,
-            subscriptionRepository: subscriptions
-        )
-
-        coordinator.start()
-        await waitFor { if case .loaded = coordinator.state { true } else { false } }
-        XCTAssertFalse(coordinator.isPaidSubscriber)
-
-        subscriptions.emit(activeSubscription(tier: "plus"))
-        await waitFor { coordinator.isPaidSubscriber }
-
-        subscriptions.emit(nil)
-        await waitFor { !coordinator.isPaidSubscriber }
-    }
-
-    @MainActor
     func testManagementOperationsDoNotCancelEachOther() async {
         let repository = FakeRepository()
         repository.eventValue = positionedEvent(createdByUserId: "viewer")
@@ -279,23 +255,20 @@ final class EventManagementTests: XCTestCase {
     }
 
     @MainActor
-    func testCheckInWaitsForPermissionAndResumesAfterGrant() async {
+    func testCommunityCheckInWaitsForPermissionAndResumesAfterGrant() async {
         let repository = FakeRepository()
         repository.eventValue = positionedEvent()
-        let subscriptions = FakeSubscriptionRepository(activeSubscription(tier: "plus"))
         let provider = StubLocationProvider(authorization: .notDetermined)
         provider.scriptRequestOutcome(.whileInUse)
         let permission = LocationPermissionCoordinator(provider: provider)
         let coordinator = EventDetailCoordinator(
             repository: repository,
             eventId: "e1",
-            locationProvider: provider,
-            subscriptionRepository: subscriptions
+            locationProvider: provider
         )
 
         permission.start()
         coordinator.start()
-        await waitFor { coordinator.isPaidSubscriber }
         await waitFor { if case .loaded = coordinator.state { true } else { false } }
         XCTAssertTrue(coordinator.canCheckIn(at: Date()))
         coordinator.requestCheckIn(using: permission)
@@ -323,17 +296,14 @@ final class EventManagementTests: XCTestCase {
         let repository = FakeRepository()
         let start = Date(timeIntervalSince1970: 2_000_000)
         repository.eventValue = positionedEvent(startsAt: start)
-        let subscriptions = FakeSubscriptionRepository(activeSubscription(tier: "supporter"))
         let provider = StubLocationProvider(authorization: .whileInUse)
         let coordinator = EventDetailCoordinator(
             repository: repository,
             eventId: "e1",
-            locationProvider: provider,
-            subscriptionRepository: subscriptions
+            locationProvider: provider
         )
 
         coordinator.start()
-        await waitFor { coordinator.isPaidSubscriber }
         await waitFor { if case .loaded = coordinator.state { true } else { false } }
         XCTAssertFalse(coordinator.canCheckIn(at: start.addingTimeInterval(-30 * 60 - 1)))
         XCTAssertTrue(coordinator.canCheckIn(at: start.addingTimeInterval(-30 * 60)))
@@ -379,18 +349,12 @@ final class EventManagementTests: XCTestCase {
             .everySecond
         )
         XCTAssertEqual(
-            refreshCadence(event: event, paid: false, pending: true, anchor: now, now: now),
+            refreshCadence(event: event, hasLocationProvider: false, pending: true, anchor: now, now: now),
             .none
         )
         XCTAssertEqual(
             refreshCadence(event: event, pending: true, verified: true, anchor: now, now: now),
             .none
-        )
-    }
-
-    private func activeSubscription(tier: String) -> StoredSubscription {
-        StoredSubscription(
-            tier: tier, status: "active", entitlement: "member_monthly", userId: "viewer"
         )
     }
 
@@ -415,7 +379,7 @@ final class EventManagementTests: XCTestCase {
 
     private func refreshCadence(
         event: EventSummary,
-        paid: Bool = true,
+        hasLocationProvider: Bool = true,
         pending: Bool = false,
         verified: Bool = false,
         anchor: Date? = nil,
@@ -423,8 +387,7 @@ final class EventManagementTests: XCTestCase {
     ) -> EventCheckInRefreshCadence {
         Events.checkInRefreshCadence(
             event: event,
-            isPaidSubscriber: paid,
-            hasLocationProvider: true,
+            hasLocationProvider: hasLocationProvider,
             isPending: pending,
             isVerified: verified,
             anchor: anchor,

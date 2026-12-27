@@ -170,9 +170,8 @@ struct EventChatMessageRow: View {
     var body: some View {
         VStack(alignment: isOwn ? .trailing : .leading, spacing: KccSpacing.s1) {
             if !isOwn {
-                Text(displayName)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(KccTheme.secondary)
+                PublicChatSenderHeader(senderUid: message.isRemoved ? nil : message.authorUserId,
+                                       name: displayName, date: message.createdAt)
             }
             messageBody
                 .padding(.horizontal, KccSpacing.s3)

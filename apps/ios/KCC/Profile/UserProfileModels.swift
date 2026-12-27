@@ -23,6 +23,7 @@ struct UserProfile: Equatable, Sendable {
     let avatarPath: String?
     /// Public affiliation only; never used to authorize club access.
     let clubBadge: ClubBadge?
+    let levelIdentity: PublicLevelIdentity
     /// True once auth.completeOnboarding has stamped the public profile.
     let onboardingComplete: Bool
     /// Canonical public social handles. Nil means the field is absent.
@@ -38,7 +39,8 @@ struct UserProfile: Equatable, Sendable {
         facebook: String? = nil,
         instagram: String? = nil,
         youtube: String? = nil,
-        clubBadge: ClubBadge? = nil
+        clubBadge: ClubBadge? = nil,
+        levelIdentity: PublicLevelIdentity = .init()
     ) {
         self.displayName = displayName
         self.bio = bio
@@ -48,6 +50,7 @@ struct UserProfile: Equatable, Sendable {
         self.instagram = instagram
         self.youtube = youtube
         self.clubBadge = clubBadge
+        self.levelIdentity = levelIdentity
     }
 
     /// Tolerant decoding of a `users/{uid}` document map: a missing or
@@ -69,7 +72,8 @@ struct UserProfile: Equatable, Sendable {
             facebook: map["facebook"] as? String,
             instagram: map["instagram"] as? String,
             youtube: map["youtube"] as? String,
-            clubBadge: ClubBadge.fromField(map["clubBadge"])
+            clubBadge: ClubBadge.fromField(map["clubBadge"]),
+            levelIdentity: PublicLevelIdentity.fromMap(map)
         )
     }
 }

@@ -64,14 +64,18 @@ struct ClubChatScreen: View {
         let own = message.senderUid == coordinator.uid
         return HStack {
             if own { Spacer(minLength: 32) }
-            VStack(alignment: .leading, spacing: KccSpacing.s1) {
-                Text(message.senderDisplayName ?? String(localized: "clubs.member"))
-                    .font(.caption.weight(.semibold))
+            VStack(alignment: own ? .trailing : .leading, spacing: KccSpacing.s1) {
+                PublicChatSenderHeader(
+                    senderUid: readingActive && scenePhase == .active ? message.senderUid : nil,
+                    name: message.senderDisplayName ?? String(localized: "clubs.member"),
+                    date: message.createdAt
+                )
                 Text(message.text).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                if let date = message.createdAt {
-                    Text(date, style: .time).font(.caption2)
-                }
+                    .padding(KccSpacing.s3)
+                    .foregroundStyle(own ? KccTheme.onGold : KccTheme.text)
+                    .background(own ? KccPalette.crownGold : KccTheme.surface,
+                                in: RoundedRectangle(cornerRadius: KccRadius.md))
                 if message.deliveryState == .failed, message.sendError?.isRetryable == true {
                     Button("dm.retry") { _ = coordinator.send(message.text, retry: message) }
                         .disabled(cooldownSeconds > 0)
@@ -80,10 +84,6 @@ struct ClubChatScreen: View {
                     ProgressView().accessibilityLabel(Text("channel.send"))
                 }
             }
-            .padding(KccSpacing.s3)
-            .foregroundStyle(own ? KccTheme.onGold : KccTheme.text)
-            .background(own ? KccPalette.crownGold : KccTheme.surface,
-                        in: RoundedRectangle(cornerRadius: KccRadius.md))
             .messageReactions(id: message.id, counts: message.reactionCounts, eligible: message.deliveryState == .sent, isOwn: own) {
                 if message.deliveryState == .sent {
                     if !own {
