@@ -3,6 +3,7 @@ package com.kungsbackacarcommunity.app.navigation.turnbyturn
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
@@ -101,13 +102,16 @@ class NavigationLifecycleDeviceTest {
 
             device.wakeUp()
             shell("wm dismiss-keyguard")
-            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            returnToNavigation()
             assertEquals(true, foregroundService())
             assertTrue("Returning should keep the same SDK instance", nav === navigation())
             capture("02-guidance-resumed")
             Log.i("KccNavigationQA", "Same session advanced in foreground, at Home and with display off")
             compose.runOnIdle { active.value = false }
             waitFor("Navigation service to stop on exit") { !foregroundService() }
+        } catch (failure: Throwable) {
+            saveDiagnostics("guidance")
+            throw failure
         } finally {
             if (!power.isInteractive) device.wakeUp()
             removeMockProviders()
@@ -118,16 +122,25 @@ class NavigationLifecycleDeviceTest {
     fun quickHomeDuringStartupCanResumeGuidance() {
         host()
         try {
-            repeat(3) {
+            repeat(4) { iteration ->
                 activate()
-                assertTrue(device.pressHome())
-                waitFor("Activity stopped at Home") { lifecycleState() == Lifecycle.State.CREATED }
-                SystemClock.sleep(600)
-                compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                if (iteration % 2 == 0) {
+                    assertTrue(device.pressHome())
+                    waitFor("Activity stopped at Home") { lifecycleState() == Lifecycle.State.CREATED }
+                } else {
+                    device.sleep()
+                    waitFor("Keyguard during startup") { keyguard.isKeyguardLocked }
+                    device.wakeUp()
+                    shell("wm dismiss-keyguard")
+                }
+                returnToNavigation()
                 awaitService()
                 compose.runOnIdle { active.value = false }
                 waitFor("Navigation service to stop before retry") { !foregroundService() }
             }
+        } catch (failure: Throwable) {
+            saveDiagnostics("startup")
+            throw failure
         } finally {
             removeMockProviders()
         }
@@ -151,6 +164,9 @@ class NavigationLifecycleDeviceTest {
             awaitService()
             compose.runOnIdle { active.value = false }
             waitFor("Navigation service to stop on exit") { !foregroundService() }
+        } catch (failure: Throwable) {
+            saveDiagnostics("deferred-start")
+            throw failure
         } finally {
             instrumentation.runOnMainSync { owner.get().lifecycle.currentState = Lifecycle.State.DESTROYED }
             removeMockProviders()
@@ -210,7 +226,33 @@ class NavigationLifecycleDeviceTest {
         for (provider in listOf("gps", "fused")) shell("cmd location providers remove-test-provider $provider")
     }
 
-    private fun awaitService() = waitFor("Mapbox location service at foreground priority", 30_000) { foregroundService() }
+    private fun awaitService() {
+        waitFor("Mapbox SDK attached", 15_000) { navigation() != null }
+        waitFor("Mapbox location service at foreground priority", 25_000) { foregroundService() }
+    }
+
+    private fun returnToNavigation() {
+        val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+        val component = activity.componentName.flattenToString()
+        val launch = shell("am start -W -f $flags -n $component")
+        assertFalse("Navigation fixture activity must be launchable", "Error" in launch)
+        waitFor("Existing navigation activity resumed") { lifecycleState() == Lifecycle.State.RESUMED }
+    }
+
+    private fun saveDiagnostics(stage: String) {
+        var sdkState = "detached"
+        instrumentation.runOnMainSync {
+            sdkState = MapboxNavigationApp.current()?.getTripSessionState()?.toString() ?: "detached"
+        }
+        val context = instrumentation.targetContext
+        val directory = File(context.getExternalFilesDir(null), "navigation-qa").apply { mkdirs() }
+        File(directory, "$stage-state.txt").writeText(
+            "sdkSetup=${MapboxNavigationApp.isSetup()} trip=$sdkState activity=${lifecycleState()} locked=${keyguard.isKeyguardLocked}
+" +
+                shell("dumpsys activity services ${context.packageName}")
+        )
+        capture("$stage-failure")
+    }
 
     private fun foregroundService(): Boolean {
         val packageName = instrumentation.targetContext.packageName
