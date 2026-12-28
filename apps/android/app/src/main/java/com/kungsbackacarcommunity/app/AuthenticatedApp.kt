@@ -2793,15 +2793,15 @@ fun AuthenticatedApp(
                 ambient = crownAmbientFix,
             )
             val crownActionTarget = rememberUpdatedState(openCrown?.id)
-            val crownActionActive = rememberUpdatedState(crownSamplingActive)
+            val crownActionActive = rememberUpdatedState(crownSamplingActive && crownSpawnEnabled)
             val crownCurrentFix = crownReadiness.current
             val crownPreviousFix = crownReadiness.previous
             val crownLatestFix = crownReadiness.latest
             val crownDwellReady = crownCurrentFix != null && crownPreviousFix != null &&
                 CrownCollectGate.isDwellProofUsable(crownPreviousFix, crownCurrentFix)
             val crownDwellSecondsRemaining = crownReadiness.secondsRemaining
-            LaunchedEffect(tappedCrownId) {
-                if (tappedCrownId == null) crownSpawnController?.resetClaim()
+            LaunchedEffect(uid, tappedCrownId) {
+                crownSpawnController?.resetClaim()
             }
             // The ONE fix the popup DISPLAYS and the gate JUDGES — distance, speed
             // and accuracy all read off it, so the button never trusts a distance
@@ -7031,6 +7031,7 @@ fun AuthenticatedApp(
                                         placementReporter = crownPlacementReporter,
                                         state = crownCollectState,
                                         status = crownClaimStatus,
+                                        currentProofAtMillis = crownCurrentFix?.recordedAtMillis,
                                         distanceMeters = crownDistanceMeters,
                                         // Nudge to go live for full KP — only when the
                                         // rule is on AND the member is not already
@@ -7048,11 +7049,8 @@ fun AuthenticatedApp(
                                                         spawn = crownForPopup,
                                                         current = freshProof?.current,
                                                         previous = freshProof?.previous,
-                                                        // Same key for every retry on
-                                                        // this crown: the backend
-                                                        // de-duplicates on it, so a
-                                                        // failed-then-retried claim
-                                                        // costs one attempt, not two.
+                                                        // The controller reuses the active key
+                                                        // when the transport outcome is unknown.
                                                         idempotencyKey = crownIdempotencyKey,
                                                         freshProofProvider = {
                                                             if (crownActionActive.value && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
