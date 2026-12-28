@@ -2150,26 +2150,12 @@ fun AuthenticatedApp(
                                 is ReportLocation.Chosen ->
                                     controller.reportAt(type, location.location)
                             }
-                        // A "Police" incident report ALSO drops a short-TTL police
-                        // PROXIMITY pin (police.report), so the same tap that adds
-                        // the incident marker also feeds the mid-screen proximity
-                        // alert for nearby drivers. Best-effort and fire-and-forget:
-                        // it never changes the incident report's own feedback below,
-                        // and a config-less build (null controller) simply skips it.
-                        if (type == IncidentType.POLICE &&
-                            outcome is ReportOutcome.Success
-                        ) {
+                        // Feed the proximity alert at the original incident position.
+                        // GPS can advance while the incident is being saved and refreshed.
+                        if (type == IncidentType.POLICE && outcome is ReportOutcome.Success) {
                             policeController?.let { police ->
                                 scope.launch {
-                                    when (location) {
-                                        ReportLocation.Current ->
-                                            police.report(PoliceRepository.SOURCE_MANUAL)
-                                        is ReportLocation.Chosen ->
-                                            police.reportAt(
-                                                location.location,
-                                                PoliceRepository.SOURCE_MANUAL,
-                                            )
-                                    }
+                                    police.reportAt(outcome.location, PoliceRepository.SOURCE_MANUAL)
                                 }
                             }
                         }

@@ -101,7 +101,7 @@ class IncidentReportAtTest {
 
             val outcome = controller.reportAt(IncidentType.HAZARD, chosen, note = "gropar")
 
-            assertSame(ReportOutcome.Success, outcome)
+            assertEquals(ReportOutcome.Success(chosen), outcome)
             assertEquals(1, repo.reported.size)
             assertEquals(IncidentType.HAZARD, repo.reported[0].first)
             assertEquals(chosen, repo.reported[0].second)
