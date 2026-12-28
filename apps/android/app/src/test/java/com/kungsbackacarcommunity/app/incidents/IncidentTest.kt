@@ -201,7 +201,7 @@ class IncidentReportControllerTest {
 
         val outcome = controller.report(IncidentType.ACCIDENT, note = "krock")
 
-        assertSame(ReportOutcome.Success, outcome)
+        assertEquals(ReportOutcome.Success(here), outcome)
         assertEquals(1, fake.reported.size)
         assertEquals(IncidentType.ACCIDENT, fake.reported[0].first)
         assertEquals(here, fake.reported[0].second)
@@ -210,6 +210,24 @@ class IncidentReportControllerTest {
         assertTrue(controller.nearbyIncidents.value.any { it.id == "x" })
         // ...AND the reporter's own incident is on it (see the promise test below).
         assertEquals(2, controller.nearbyIncidents.value.size)
+    }
+
+    @Test
+    fun `police report returns the original position when GPS moves during refresh`() = runTest {
+        val fake = FakeIncidentRepository()
+        var currentPosition = here
+        val repo = object : IncidentRepository by fake {
+            override suspend fun listNearby(center: LatLng, radiusMeters: Double): List<Incident> {
+                currentPosition = here.copy(latitude = here.latitude + 0.00025)
+                return fake.listNearby(center, radiusMeters)
+            }
+        }
+        val controller = IncidentReportController(repo) { currentPosition }
+
+        val outcome = controller.report(IncidentType.POLICE)
+
+        assertEquals(ReportOutcome.Success(here), outcome)
+        assertEquals(here, fake.reported.single().second)
     }
 
     /**
@@ -254,7 +272,7 @@ class IncidentReportControllerTest {
 
             val outcome = controller.report(IncidentType.ACCIDENT)
 
-            assertSame(ReportOutcome.Success, outcome)
+            assertEquals(ReportOutcome.Success(here), outcome)
             val markers = controller.nearbyIncidents.value
             assertEquals("the reported incident must be on the map", 1, markers.size)
             assertEquals("mine", markers[0].id)

@@ -13,8 +13,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Outcome of a report attempt, so the UI can show the right feedback. */
 sealed interface ReportOutcome {
-    /** The incident was reported. */
-    data object Success : ReportOutcome
+    /** The incident was reported at [location]. */
+    data class Success(val location: LatLng) : ReportOutcome
 
     /** No device location was available (permission off / no fix). */
     data object NoLocation : ReportOutcome
@@ -166,7 +166,7 @@ class IncidentReportController(
             // and a refresh that failed can't prevent it. add() is id-keyed, so a
             // refresh that already returned this incident is not doubled up.
             add(reported)
-            ReportOutcome.Success
+            ReportOutcome.Success(here)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Throwable) {
