@@ -8,6 +8,7 @@ import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
+import com.kungsbackacarcommunity.app.appcheck.nearbyAppCheck
 import com.kungsbackacarcommunity.app.firebase.awaitOrThrow
 import com.kungsbackacarcommunity.app.garage.VehicleValidation
 import com.kungsbackacarcommunity.app.navigation.LatLng
@@ -81,15 +82,17 @@ class FirebaseLiveLocationRepository private constructor(
         radiusMeters: Double,
     ): List<NearbyLiveSession> {
         val result =
-            functions.getHttpsCallable(LIST_NEARBY)
-                .call(
-                    mapOf(
-                        "latitude" to center.latitude,
-                        "longitude" to center.longitude,
-                        "radiusMeters" to radiusMeters,
-                    ),
-                )
-                .awaitOrThrow { "$LIST_NEARBY failed without a cause" }
+            nearbyAppCheck.read {
+                functions.getHttpsCallable(LIST_NEARBY)
+                    .call(
+                        mapOf(
+                            "latitude" to center.latitude,
+                            "longitude" to center.longitude,
+                            "radiusMeters" to radiusMeters,
+                        ),
+                    )
+                    .awaitOrThrow { "$LIST_NEARBY failed without a cause" }
+            }
         // Parsing is delegated so the SDK->model mapping stays unit-testable.
         return NearbyLiveParser.parse(result.data)
     }

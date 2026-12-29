@@ -1,5 +1,6 @@
 package com.kungsbackacarcommunity.app.live
 
+import com.kungsbackacarcommunity.app.appcheck.NearbyAttestationDeferred
 import com.kungsbackacarcommunity.app.diagnostics.CrashFeatures
 import com.kungsbackacarcommunity.app.diagnostics.CrashTelemetry
 import com.kungsbackacarcommunity.app.diagnostics.NoopCrashTelemetry
@@ -49,6 +50,9 @@ class NearbyLiveController(
                 repository.listNearby(center, radiusMeters)
             } catch (cancellation: CancellationException) {
                 throw cancellation
+            } catch (_: NearbyAttestationDeferred) {
+                // No SDK or server request was attempted during the shared cooldown.
+                return
             } catch (failure: Throwable) {
                 // Keeping the previous list is the right UX, but it makes the
                 // failure INVISIBLE: the map quietly shows stale sharers forever

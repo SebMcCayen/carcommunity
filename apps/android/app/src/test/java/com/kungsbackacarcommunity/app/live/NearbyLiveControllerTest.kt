@@ -1,5 +1,6 @@
 package com.kungsbackacarcommunity.app.live
 
+import com.kungsbackacarcommunity.app.appcheck.NearbyAttestationDeferred
 import com.kungsbackacarcommunity.app.diagnostics.CrashFeatures
 import com.kungsbackacarcommunity.app.diagnostics.RecordingCrashTelemetry
 import com.kungsbackacarcommunity.app.navigation.LatLng
@@ -74,6 +75,19 @@ class NearbyLiveControllerTest {
             propagated = true
         }
         assertTrue(propagated)
+    }
+
+    @Test
+    fun `deferred attestation keeps the roster without duplicate crash reports`() = runTest {
+        val repo = FakeRepo(result = listOf(NearbyLiveSession("u1", 59.0, 18.0, "A")))
+        val telemetry = RecordingCrashTelemetry()
+        val controller = NearbyLiveController(repo, telemetry)
+        val center = LatLng(longitude = 18.0, latitude = 59.0)
+        controller.refresh(center)
+        repo.failWith = NearbyAttestationDeferred()
+        controller.refresh(center)
+        assertEquals(listOf("u1"), controller.nearbySharers.first().map { it.uid })
+        assertTrue(telemetry.nonFatals.isEmpty())
     }
 
     @Test

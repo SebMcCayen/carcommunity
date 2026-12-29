@@ -16,6 +16,31 @@ Android debug builds, and `AppCheckDebugProviderFactory` on iOS debug builds).
 Config-less iOS validation builds skip Firebase and App Check initialization
 entirely.
 
+## Android nearby map reads
+
+The [Android Functions client](https://github.com/firebase/firebase-android-sdk/blob/main/firebase-functions/src/main/java/com/google/firebase/functions/FirebaseContextProvider.kt)
+can send a placeholder when its App Check provider fails. That can result in
+repeated invalid-token responses even with a valid Auth session. A verification
+failure alone does not identify a device or the reason Play Integrity failed.
+
+Before polling live drivers, incidents or police reports, the Android client
+uses [getAppCheckToken(false)](https://firebase.google.com/docs/reference/android/com/google/firebase/appcheck/FirebaseAppCheck)
+on the default Firebase app. The SDK owns the token and refreshes it as
+needed. The three reads share one readiness check at a time. If it fails or
+times out after 10 seconds, skip the read and defer further attempts for
+10, 20, 40, then at most 60 seconds. A successful check resets the delay.
+The next poll uses the current map center. No old read is replayed. A failed
+poll follows the existing failure path and never substitutes an empty list.
+
+This guard covers the Android provider failure path only. iOS keeps its
+existing App Attest / DeviceCheck setup. Server enforcement, authentication,
+live publication, hide/stop controls and other writes remain unchanged.
+
+On a Play-installed build, verify a cold map open and recovery after a
+temporary connection loss across all three layers. Compare invalid App Check
+responses with successful reads and Play Integrity exchanges. Fewer rejections
+alone cannot establish that the map recovered. Never log tokens or positions.
+
 ## Android debug builds — stable debug token (one-time setup)
 
 **Symptom this solves:** after every debug rebuild/reinstall, App-Check-gated

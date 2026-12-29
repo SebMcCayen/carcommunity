@@ -3,6 +3,7 @@ package com.kungsbackacarcommunity.app.police
 import android.content.Context
 import com.google.firebase.FirebaseApp
 import com.google.firebase.functions.FirebaseFunctions
+import com.kungsbackacarcommunity.app.appcheck.nearbyAppCheck
 import com.kungsbackacarcommunity.app.navigation.LatLng
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -42,7 +43,7 @@ class FirebasePoliceRepository private constructor(
                 "longitude" to center.longitude,
                 "radiusMeters" to radiusMeters,
             )
-        val data = callForData(LIST_NEARBY, payload)
+        val data = nearbyAppCheck.read { callForData(LIST_NEARBY, payload) }
         return PoliceResponseParser.parseListNearby(data)
     }
 
