@@ -13,7 +13,8 @@ statistics, uploaded coordinates, crown eligibility or location authorization.
 | Stationary heartbeat | 180 seconds |
 | Presentation time | 250 ms behind the latest available source timeline |
 | Correction of a newly received fix | At most 250 ms, starting at the displayed point |
-| Prediction horizon | At most 3.5 seconds after the physical source sample |
+| Maximum age to start prediction | 3.5 seconds for all drivers |
+| Prediction horizon from source | 3.5 seconds for self, 4.5 seconds for nearby and convoy |
 | Render cadence while moving | Up to 60 updates per second |
 
 The reader carries the source sample timestamp, reported course and speed. It
@@ -29,11 +30,15 @@ coordinates do not generate a forecast. An explicit zero-speed update overrides
 previous estimated velocity. After the prediction horizon, the marker stops;
 we never keep inventing travel through a tunnel or a network outage.
 
-The same policy is used for all driver kinds, including self. This equalizes
-**application presentation**, not transport latency: a remote packet can still
-be older than an on-device sample. A three-second publication interval is not a
-promise of three-second end-to-end delivery. Legacy five-second publishers can
-still leave a short freeze after the prediction horizon.
+Remote markers get one extra second of prediction. A provider tick just
+before the three-second publication floor can defer the next update to the
+fourth second. With 200 ms delivery time the marker should still be moving at
+4.2 seconds. If no update follows, its position must settle at 4.75 seconds
+on the local timeline (4.5 seconds of prediction plus the 250 ms presentation
+delay). Longer gaps can still produce a pause. A turn or stop that has not
+yet arrived can produce up to one more second of course error. A received
+stop still settles within 250 ms. The local puck, recording and camera retain
+their previous limit.
 
 ## Geographic and visual ownership
 

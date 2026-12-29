@@ -952,7 +952,7 @@ struct DriverMotionRoster {
             case .accept:
                 pending.removeValue(forKey: member.uid)
             }
-            var timeline = tracks[member.uid] ?? DriverMotionTimeline()
+            var timeline = tracks[member.uid] ?? DriverMotionTimeline(remote: true)
             if timeline.update(
                 DriverMotionPoint(latitude: member.latitude, longitude: member.longitude, bearing: member.headingDegrees),
                 recordedAt: member.updatedAt,

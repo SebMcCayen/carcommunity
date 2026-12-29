@@ -24,6 +24,23 @@ class LiveMarkerSmoothingTest {
     private val kungsbackaLng = 12.0757
     private val t0 = 1_700_000_000_000L
 
+    @Test fun `remote markers bridge four second updates and stop on source time`() {
+        val smoother = LiveMarkerSmoother()
+        val members = listOf(member().copy(headingDegrees = 0.0, speedMetersPerSecond = 10.0))
+        smoother.onPositions(members, 200L, sourceWallNowMillis = t0 + 200L)
+        var previous = smoother.rendered(members, 3_700L).single()
+        for (time in 3_750L..4_500L step 50L) {
+            assertTrue(smoother.isGliding(time))
+            val next = smoother.rendered(members, time).single()
+            assertTrue(next.latitude > previous.latitude)
+            previous = next
+        }
+        val end = smoother.rendered(members, 4_750L).single()
+        assertFalse(smoother.isGliding(4_750L))
+        assertEquals(end, smoother.rendered(members, 60_000L).single())
+        assertEquals(t0, end.updatedAtMillis)
+    }
+
     private fun member(
         uid: String = "m1",
         latitude: Double = kungsbackaLat,

@@ -24,10 +24,22 @@ class DriverMotionTimelineTest {
         assertTrue(requireNotNull(motion.frame(3_300L)).latitude > next.latitude)
     }
 
-    @Test fun `self nearby and convoy use identical timeline results`() {
-        val tracks = List(3) { DriverMotionTimeline() }
+    @Test fun `remote grace does not revive stale packets or override stops`() {
+        val motion = DriverMotionTimeline(remote = true)
+        motion.update(point, 0L, 4_000L, 4_000L, 10.0)
+        assertFalse(motion.isAnimating(4_000L))
+        assertEquals(point, motion.frame(5_000L))
+        motion.update(point, 5_000L, 0L, 5_000L, 10.0)
+        val stop = point.copy(latitude = 57.00036)
+        motion.update(stop, 9_000L, 200L, 9_200L, 0.0)
+        assertEquals(stop, motion.frame(9_500L))
+        assertFalse(motion.isAnimating(9_500L))
+    }
+
+    @Test fun `self nearby and convoy agree within normal cadence`() {
+        val tracks = List(3) { DriverMotionTimeline(remote = it != 0) }
         tracks.forEach { it.update(point, 1_000L, 100L, 100L, 20.0, 90.0) }
-        for (time in 100L..4_000L step 16L) {
+        for (time in 100L..3_500L step 16L) {
             val frames = tracks.map { it.frame(time) }
             assertEquals(frames[0], frames[1])
             assertEquals(frames[0], frames[2])
