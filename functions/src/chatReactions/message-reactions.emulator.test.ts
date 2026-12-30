@@ -60,6 +60,11 @@ describe.runIf(!!process.env.FIREBASE_AUTH_EMULATOR_HOST)(
         const functions = getFunctions(app, 'europe-west1');
         connectFunctionsEmulator(functions, '127.0.0.1', 5001);
         const readMine = httpsCallable(functions, 'chatReactions-getMine');
+        const setChoice = httpsCallable(functions, 'chatReactions-set');
+        const listChoices = httpsCallable(functions, 'chatReactions-list');
+        await expect(listChoices({ ...community, messageId: 'message' })).rejects.toMatchObject({
+          code: 'functions/unauthenticated',
+        });
         await expect(readMine({ ...community, messageIds: ['message'] })).rejects.toMatchObject({
           code: 'functions/unauthenticated',
         });
@@ -77,15 +82,9 @@ describe.runIf(!!process.env.FIREBASE_AUTH_EMULATOR_HOST)(
         await db
           .doc(`carCommunityAccess/${credential.user.uid}`)
           .set({ initialized: true }, { merge: true });
-        const response = await httpsCallable(
-          functions,
-          'chatReactions-set',
-        )(input({ shareIdentity: true }));
+        const response = await setChoice(input({ shareIdentity: true }));
         expect(response.data).toMatchObject({ messageId: 'message', emojiId: '1f44d', version: 1 });
-        const page = await httpsCallable(
-          functions,
-          'chatReactions-list',
-        )({ ...community, messageId: 'message' });
+        const page = await listChoices({ ...community, messageId: 'message' });
         expect(page.data).toMatchObject({
           items: [{ mine: true, emojiId: '1f44d' }],
           cursor: null,

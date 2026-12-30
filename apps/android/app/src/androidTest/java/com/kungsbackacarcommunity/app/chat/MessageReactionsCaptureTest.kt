@@ -87,6 +87,7 @@ class MessageReactionsCaptureTest {
         compose.onNodeWithText("👍 3").performTouchInput { longClick() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Testmedlem C").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Testmedlem C").assertIsDisplayed()
+        screenshot("$theme-details")
         compose.runOnIdle {
             assertEquals("1f44d", calls.last { it.first.endsWith("-list") }.second["emojiId"])
             assertFalse(calls.any { it.first.endsWith("-set") })
@@ -116,6 +117,14 @@ class MessageReactionsCaptureTest {
         compose.onNodeWithText("Ses vid stationen kl 19?").performTouchInput { longClick() }
         compose.onNodeWithContentDescription(state.catalog.first { it.id == "1f680" }.name).assertIsDisplayed()
         screenshot("$theme-personal-history")
+        compose.runOnIdle { state.dismiss() }
+        compose.onNodeWithText("👍 3").performClick()
+        compose.waitUntil(10_000) { !state.busy && chosen == "1f44d" }
+        compose.onNodeWithText("👍 4").assertIsDisplayed()
+        compose.onNodeWithText("👍 4").performClick()
+        compose.waitUntil(10_000) { !state.busy && chosen == null }
+        compose.onNodeWithText("👍 3").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(3, calls.count { it.first.endsWith("-set") }) }
     }
 
     private fun screenshot(name: String) {
