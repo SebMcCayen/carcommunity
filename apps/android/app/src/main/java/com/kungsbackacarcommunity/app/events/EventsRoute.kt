@@ -1,6 +1,7 @@
 package com.kungsbackacarcommunity.app.events
 
 import androidx.activity.compose.BackHandler
+import com.kungsbackacarcommunity.app.immediate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -249,22 +250,14 @@ fun EventsRoute(
                 }
             }
         val preview = if (listTab == EventsListTab.UPCOMING) pages?.upcoming else pages?.archive
-        val latest by key(rows, preview) {
-            val current = (rows as? kotlinx.coroutines.flow.StateFlow<EventsListState>)?.value
-            produceState<EventsListState>(
-                current?.takeUnless { it == EventsListState.Loading } ?: preview?.read() ?: EventsListState.Loading,
-                rows,
-            ) {
-                rows.collect { next ->
-                    if (next != EventsListState.Loading) {
-                        if (!next.isTemporaryFailure()) preview?.replace(next as? EventsListState.Loaded)
-                        value = next
-                    }
-                }
-            }
-        }
-        val fallback = if (latest.isTemporaryFailure()) preview?.read() else null
+        val latest by rows.immediate(EventsListState.Loading)
+        val waiting = latest == EventsListState.Loading
+        val temporaryFailure = latest.isTemporaryFailure()
+        val fallback = if (waiting || temporaryFailure) preview?.read() else null
         val listState = fallback ?: latest
+        LaunchedEffect(preview, latest) {
+            if (!waiting && !temporaryFailure) preview?.replace(latest as? EventsListState.Loaded)
+        }
 
         // Auto-file a STRUCTURAL list failure. Gated twice on purpose:
         //  - EventsErrorReporting.shouldReport ignores offline/transient codes,
@@ -309,7 +302,7 @@ fun EventsRoute(
 
         EventsListScreen(
             state = listState,
-            refreshFailed = fallback != null,
+            refreshFailed = temporaryFailure && fallback != null,
             onOpenEvent = { id ->
                 tapped = (listState as? EventsListState.Loaded)?.events?.firstOrNull { it.id == id }
                 selectedEventId = id
