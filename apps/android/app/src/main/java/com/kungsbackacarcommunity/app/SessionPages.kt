@@ -35,12 +35,17 @@ class Preview<T>(private val seconds: Int = 60) {
 
 internal class SessionPages {
     val companies = Preview<CompaniesState>(300)
-    val archive = Preview<EventsListState>()
+    val upcoming = Preview<EventsListState.Loaded>()
+    val archive = Preview<EventsListState.Loaded>()
     val directory = Preview<ClubPage<Club>>(300)
     val ledger = Preview<PointsEntriesState>()
     val history = Preview<DriveHistoryListState.Loaded>(30)
     val historyScroll = LazyListState()
-    val boards = mutableMapOf<Any, Preview<LeaderboardUiState>>()
+    var driveFilter = DriveFilterCriteria()
+    var pointsFilter = PointsFilter.ALL
+    val crown = Preview<com.kungsbackacarcommunity.app.crownhunt.CrownStatsUiState>()
+    val boards = mutableMapOf<LeaderboardScope, Preview<LeaderboardUiState>>()
+    var clubTab = 0
     var boardScope = LeaderboardBoard.DEFAULT_SCOPE
     var eventsTab = EventsListTab.UPCOMING
     var distance = DistanceBand.ALL
@@ -70,8 +75,8 @@ internal fun <T> Flow<T>.immediate(initial: T): State<T> = key(this) {
 
 // Only the authenticated shell holds this wrapper. Underlying listeners are
 // shared for simultaneous consumers and stop as soon as the last one leaves.
-internal fun <T> Flow<T>.inSession(scope: CoroutineScope, loading: T) =
-    stateIn(scope, SharingStarted.WhileSubscribed(), loading)
+internal fun <T> Flow<T>.inSession(scope: CoroutineScope, loading: T, replayMillis: Long = 60_000) =
+    stateIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = replayMillis), loading)
 
 // Keep successful graph data briefly, and never cache a failure. A mutation
 // fences both in-flight work and its result, even if a consumer is cancelled.
@@ -79,21 +84,33 @@ internal class SessionFriends(private val source: FriendsRepository, private val
     FriendsRepository by source {
     private val last = Preview<FriendsResult.Loaded>(15)
     private var pending: Deferred<FriendsResult>? = null
-    fun preview() = last.read()?.data
-    fun invalidate() {
+    private var generation = 0L
+
+    @Synchronized fun preview() = last.read()?.data
+
+    @Synchronized fun invalidate() {
+        generation++
         last.replace(null)
-        pending?.cancel()
         pending = null
     }
+
     override suspend fun list(): FriendsResult {
-        last.read()?.let { return it }
-        val request = pending ?: scope.async { source.list() }.also { pending = it }
+        val (version, request) = synchronized(this) {
+            last.read()?.let { return it }
+            val task = pending ?: scope.async { source.list() }.also { pending = it }
+            generation to task
+        }
         try {
             val result = request.await()
-            if (request === pending) last.replace(result as? FriendsResult.Loaded)
-            return result
+            return synchronized(this) {
+                if (version != generation) return FriendsResult.Failed(FriendActionError.Generic)
+                if (request === pending) last.replace(result as? FriendsResult.Loaded)
+                result
+            }
         } finally {
-            if (request.isCompleted && request === pending) pending = null
+            synchronized(this) {
+                if (request.isCompleted && request === pending) pending = null
+            }
         }
     }
 

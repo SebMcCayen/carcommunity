@@ -47,7 +47,8 @@ fun SharedClubRoute(
         var directory by remember(pages) { mutableStateOf(pages?.directory?.read() ?: ClubPage<Club>(emptyList(), null)) }
         var directoryReady by remember(pages) { mutableStateOf(pages?.directory?.read() != null) }
         var selected by remember { mutableStateOf<Club?>(null) }
-        var tab by remember { mutableIntStateOf(if (initialClubId == null) 0 else 1) }
+        var tab by remember { mutableIntStateOf(if (initialClubId == null) pages?.clubTab ?: 0 else 1) }
+        SideEffect { pages?.clubTab = tab }
         var openingClub by remember { mutableStateOf(false) }
         var handledInitialClubId by remember { mutableStateOf<String?>(null) }
         val consumeInitialClub by rememberUpdatedState(onInitialClubConsumed)
@@ -61,14 +62,28 @@ fun SharedClubRoute(
         LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(30_000) } }
         val lifecycleOwner = LocalLifecycleOwner.current
         DisposableEffect(lifecycleOwner) {
+            var resumed = false
             val observer = object : DefaultLifecycleObserver {
-                override fun onResume(owner: LifecycleOwner) { refresh++; now = System.currentTimeMillis() }
+                override fun onResume(owner: LifecycleOwner) {
+                    if (resumed) refresh++
+                    resumed = true
+                    now = System.currentTimeMillis()
+                }
+                override fun onPause(owner: LifecycleOwner) { state = null; selected = null }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
         LaunchedEffect(repo, enabled, access, invitationsRevision, refresh) {
-            if (!enabled || repo == null) { state = null; selected = null; return@LaunchedEffect }
+            if (!enabled || repo == null) {
+                state = null
+                selected = null
+                directory = ClubPage(emptyList(), null)
+                directoryReady = false
+                pages?.directory?.replace(null)
+                return@LaunchedEffect
+            }
+            if (access == ClubAccess.Unverified) state = null
             error = null
             try {
                 val freshState = repo.state()
@@ -77,7 +92,7 @@ fun SharedClubRoute(
                 // Keep that detail fresh after management without replacing other selections.
                 freshState.club?.let { own -> if (selected?.id == own.id) selected = own }
                 // The public catalogue is independent of the private account.
-            } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { state = null; error = e }
         }
         LaunchedEffect(repo, enabled, tab, refresh) {
             if (!enabled || repo == null || tab != 1) return@LaunchedEffect
@@ -116,6 +131,7 @@ fun SharedClubRoute(
                     repo.manage(action, fields, UUID.randomUUID().toString())
                     error = null
                     if (action in setOf("create", "join", "acceptInvitation")) { tab = 0; selected = null }
+                    pages?.directory?.replace(null)
                     after(); refresh++
                 }
                 catch (e: CancellationException) { throw e } catch (e: Exception) { error = e }
@@ -133,7 +149,16 @@ fun SharedClubRoute(
                     error?.let { Text(clubError(it), color = MaterialTheme.colorScheme.error); TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.clubs_retry)) } }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     val current = state
-                    if (current == null) { com.kungsbackacarcommunity.app.PagePlaceholder() }
+                    TabRow(selectedTabIndex = tab) {
+                        Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.clubs_myClub)) })
+                        Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.clubs_allClubs)) })
+                    }
+                    if (current == null && tab == 1 && directoryReady) {
+                        directory.items.forEach { club -> ClubCard(club) }
+                    }
+                    if (current == null) {
+                        if (error == null && (tab != 1 || !directoryReady)) com.kungsbackacarcommunity.app.PagePlaceholder()
+                    }
                     else {
                         if (current.legacyConflict) Text(stringResource(R.string.clubs_conflict), color = MaterialTheme.colorScheme.error)
                         clubInstant(current.joinAllowedAt)?.takeIf { it > now }?.let {
@@ -150,10 +175,6 @@ fun SharedClubRoute(
                                     mapOf("clubId" to invitation.clubId))
                             },
                         )
-                        TabRow(selectedTabIndex = tab) {
-                            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.clubs_myClub)) })
-                            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.clubs_allClubs)) })
-                        }
                         val club = if (tab == 0) current.club else selected
                         if (openingClub && tab == 1) {
                             Text(stringResource(R.string.clubs_loading))

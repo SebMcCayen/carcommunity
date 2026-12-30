@@ -35,7 +35,7 @@ final class ClubsCoordinator {
         self.repository = repository; self.friendsRepository = friendsRepository
     }
     deinit { subscription?.cancel(); reloadTask?.cancel() }
-    func start() {
+    func start(autoLoad: Bool = true) {
         guard subscription == nil, let repository else { return }
         subscription = Task { [weak self] in
             for await enabled in repository.enabledUpdates() {
@@ -48,7 +48,7 @@ final class ClubsCoordinator {
                 self.requestedClubID = nil; self.openingClub = false; self.selectedTab = .myClub
                 self.clearSentInvitations()
                 self.reloadTask?.cancel()
-                if enabled { self.reloadTask = Task { [weak self] in await self?.reload() } }
+                if enabled && autoLoad { self.reloadTask = Task { [weak self] in await self?.reload() } }
             }
         }
     }
@@ -60,9 +60,32 @@ final class ClubsCoordinator {
         requestedClubID = nil; openingClub = false; selectedTab = .myClub
         clearSentInvitations()
     }
+    // The feature flag is shell-wide. Membership and moderation data are
+    // scoped to the visible page and always rechecked on entry.
+    func leavePage() {
+        generation += 1
+        reloadTask?.cancel()
+        loading = false
+        working = false
+        failed = false
+        state = nil
+        clearSentInvitations()
+        closeDetail()
+        if directoryAt.map({ $0.duration(to: .now) < .seconds(300) }) != true {
+            clubs = []
+            nextCursor = nil
+        }
+    }
+
+    private var directoryAt: ContinuousClock.Instant?
+
     func reload(append: Bool = false) async {
         guard enabled, let repository, !loading else { return }
         let generation = generation
+        if !append, directoryAt.map({ $0.duration(to: .now) >= .seconds(300) }) == true {
+            clubs = []
+            nextCursor = nil
+        }
         let cursor = append ? nextCursor : nil
         guard !append || cursor != nil else { return }
         loading = true
@@ -79,11 +102,15 @@ final class ClubsCoordinator {
             guard enabled, generation == self.generation else { return }
             var seen = Set<String>()
             clubs = ((append ? clubs : []) + page.clubs).filter { seen.insert($0.id).inserted }
+            if !append { directoryAt = .now }
             nextCursor = page.nextCursor == cursor ? nil : page.nextCursor
             if selectedClub?.id == state.club?.id { selectedClub = state.club }
             failed = false
         } catch {
             guard generation == self.generation, !Task.isCancelled else { return }
+            clubs = []
+            nextCursor = nil
+            closeDetail()
             state = nil // Disable membership-changing actions until a fresh read succeeds.
             clearSentInvitations()
             failed = true

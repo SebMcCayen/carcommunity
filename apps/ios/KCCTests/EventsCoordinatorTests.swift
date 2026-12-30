@@ -206,6 +206,22 @@ final class EventsCoordinatorTests: XCTestCase {
         XCTAssertEqual(repository.subscribeCount, 1)
     }
 
+    @MainActor
+    func testRecentListSurvivesNetworkFailureButNotPermissionLoss() async {
+        let repository = FakeEventsRepository()
+        let rows = [Self.event("a")]
+        repository.script([.loaded(rows)])
+        let coordinator = EventsCoordinator(repository: repository)
+        coordinator.start()
+        await waitForState(of: coordinator) { $0 == .loaded(rows) }
+        repository.emit(.failed(code: "UNAVAILABLE"))
+        await waitForState(of: coordinator) { _ in coordinator.refreshFailed }
+        XCTAssertEqual(coordinator.state, .loaded(rows))
+        repository.emit(.failed(code: "PERMISSION_DENIED"))
+        await waitForState(of: coordinator) { $0 == .failed(code: "PERMISSION_DENIED") }
+        XCTAssertFalse(coordinator.refreshFailed)
+    }
+
     // MARK: - start/reload semantics
 
     @MainActor

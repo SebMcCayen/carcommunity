@@ -3,8 +3,6 @@ package com.kungsbackacarcommunity.app.events
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import com.kungsbackacarcommunity.app.pageState
-import com.kungsbackacarcommunity.app.immediate
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -250,11 +248,23 @@ fun EventsRoute(
                     EventsListTab.PAST -> repository.observePastEvents()
                 }
             }
-        val listState by if (listTab == EventsListTab.UPCOMING) {
-            rows.immediate(EventsListState.Loading)
-        } else {
-            rows.pageState(pages?.archive, EventsListState.Loading) { it is EventsListState.Loaded }
+        val preview = if (listTab == EventsListTab.UPCOMING) pages?.upcoming else pages?.archive
+        val latest by key(rows, preview) {
+            val current = (rows as? kotlinx.coroutines.flow.StateFlow<EventsListState>)?.value
+            produceState<EventsListState>(
+                current?.takeUnless { it == EventsListState.Loading } ?: preview?.read() ?: EventsListState.Loading,
+                rows,
+            ) {
+                rows.collect { next ->
+                    if (next != EventsListState.Loading) {
+                        if (!next.isTemporaryFailure()) preview?.replace(next as? EventsListState.Loaded)
+                        value = next
+                    }
+                }
+            }
         }
+        val fallback = if (latest.isTemporaryFailure()) preview?.read() else null
+        val listState = fallback ?: latest
 
         // Auto-file a STRUCTURAL list failure. Gated twice on purpose:
         //  - EventsErrorReporting.shouldReport ignores offline/transient codes,
@@ -299,6 +309,7 @@ fun EventsRoute(
 
         EventsListScreen(
             state = listState,
+            refreshFailed = fallback != null,
             onOpenEvent = { id ->
                 tapped = (listState as? EventsListState.Loaded)?.events?.firstOrNull { it.id == id }
                 selectedEventId = id
@@ -783,3 +794,6 @@ private suspend fun blockedUids(
         emptySet()
     }
 }
+
+private fun EventsListState.isTemporaryFailure(): Boolean =
+    this is EventsListState.Error && (code == "UNAVAILABLE" || code == "DEADLINE_EXCEEDED")

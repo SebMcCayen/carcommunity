@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PointsScreen: View {
     @State private var coordinator: PointsCoordinator
-    @State private var filter: PointsHistoryFilter = .all
+    private var filter: PointsHistoryFilter { coordinator.selectedFilter }
 
     init(uid: String?) {
         _coordinator = State(initialValue: PointsCoordinator(
@@ -19,7 +19,7 @@ struct PointsScreen: View {
             LazyVStack(alignment: .leading, spacing: KccSpacing.s4) {
                 PointsBalanceCard(balance: coordinator.balance)
                 Text("points.noTransfer").font(.footnote).foregroundStyle(KccTheme.secondary)
-                StatsReadingTabs(options: PointsHistoryFilter.allCases, selection: $filter,
+                StatsReadingTabs(options: PointsHistoryFilter.allCases, selection: $coordinator.selectedFilter,
                     title: { $0.titleKey }, identifier: "points.filters")
                 Text("points.recentTransactions").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 entries

@@ -90,6 +90,7 @@ fun EventsListScreen(
     // Selecting a distance band; when null the whole filter row is hidden (keeps
     // existing test/preview callers and any config-less caller unchanged).
     onSelectDistanceBand: ((DistanceBand) -> Unit)? = null,
+    refreshFailed: Boolean = false,
 ) {
     AeroPage(
         title = stringResource(R.string.events_title),
@@ -141,6 +142,10 @@ fun EventsListScreen(
                 )
             }
 
+            if (refreshFailed && onRetry != null) {
+                Text(stringResource(R.string.events_error), color = MaterialTheme.colorScheme.error)
+                Button(onClick = onRetry) { Text(stringResource(R.string.events_retry)) }
+            }
             when (state) {
                 EventsListState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
 

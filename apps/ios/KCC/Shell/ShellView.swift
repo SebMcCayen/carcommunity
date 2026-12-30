@@ -2883,7 +2883,7 @@ struct ShellView: View {
         }
         if let uid {
             let clubs = ClubsCoordinator(repository: FirebaseClubsRepository.createIfAvailable(uid: uid), friendsRepository: friends)
-            clubs.start()
+            clubs.start(autoLoad: false)
             clubsCoordinator = clubs
         }
         friendsRepository = friends

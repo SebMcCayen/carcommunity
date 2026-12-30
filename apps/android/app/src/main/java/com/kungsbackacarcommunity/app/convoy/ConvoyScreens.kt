@@ -284,8 +284,8 @@ fun ConvoyListScreen(
 /**
  * Transient placeholder for the detail route while the target convoy is not (yet)
  * resolvable — the list snapshot is still loading, or the convoy fell out of it
- * and the route is about to pop back to the list. Renders a neutral centered
- * spinner rather than a fully-wired-looking list whose actions would be dead.
+ * and the route is about to pop back to the list. Reserve the space
+ * without showing actions that cannot be used.
  */
 @Composable
 fun ConvoyLoadingScreen(modifier: Modifier = Modifier) {
@@ -293,7 +293,7 @@ fun ConvoyLoadingScreen(modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator()
+        com.kungsbackacarcommunity.app.PagePlaceholder()
     }
 }
 

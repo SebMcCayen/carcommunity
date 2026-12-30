@@ -37,7 +37,7 @@ struct ClaimHistoryScreen: View {
         if let coordinator {
             switch coordinator.state {
             case .loading:
-                CrownHuntMessageState(title: "crownHunt.screenTitle", message: "crownHunt.loading")
+                PagePlaceholder()
             case .empty:
                 VStack(spacing: KccSpacing.s3) {
                     Text(verbatim: Self.title)

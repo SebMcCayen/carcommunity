@@ -45,7 +45,8 @@ fun PointsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var filter by rememberSaveable { mutableStateOf(PointsFilter.ALL) }
+    val pages = com.kungsbackacarcommunity.app.LocalPages.current
+    var filter by rememberSaveable { mutableStateOf(pages?.pointsFilter ?: PointsFilter.ALL) }
     AeroPage(title = stringResource(R.string.points_screenTitle), modifier = modifier) {
         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -79,7 +80,7 @@ fun PointsScreen(
         TabRow(selectedTabIndex = filter.ordinal, indicator = {}, divider = {},
             containerColor = MaterialTheme.colorScheme.surfaceVariant) {
             PointsFilter.entries.forEach { option ->
-                Tab(selected = filter == option, onClick = { filter = option },
+                Tab(selected = filter == option, onClick = { filter = option; pages?.pointsFilter = option },
                     modifier = Modifier.background(if (filter == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                         MaterialTheme.shapes.medium),
                     selectedContentColor = MaterialTheme.colorScheme.onPrimary,
@@ -99,12 +100,7 @@ fun PointsScreen(
         )
 
         when (entriesState) {
-            PointsEntriesState.Loading ->
-                Text(
-                    text = stringResource(R.string.points_loading),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            PointsEntriesState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
 
             PointsEntriesState.Error ->
                 Text(

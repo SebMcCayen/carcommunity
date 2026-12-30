@@ -226,13 +226,9 @@ final class IncidentMapCoordinator {
         guard incidentCenter != nil || policeCenter != nil else { return }
         let radius = IncidentViewport.radius(targetSurface?.visibleRadiusMeters())
 
+        async let police = fetchPolice(center: policeCenter, radius: radius)
         if let incidentCenter { await loadAlerts(incidentCenter, radius: radius) }
-        let newPolice: [PoliceReport]?
-        if let policeCenter {
-            newPolice = await fetchPolice(center: policeCenter, radius: radius)
-        } else {
-            newPolice = nil
-        }
+        let newPolice = await police
         guard !Task.isCancelled, refresh == refreshGeneration,
               mutations == mutationGeneration else { return }
         if let newPolice { policeReports = newPolice.filter { $0.isLive(at: now()) } }
@@ -508,7 +504,8 @@ final class IncidentMapCoordinator {
         catch { return nil }
     }
 
-    private func fetchPolice(center: MapPoint, radius: Double) async -> [PoliceReport]? {
+    private func fetchPolice(center: MapPoint?, radius: Double) async -> [PoliceReport]? {
+        guard let center else { return nil }
         guard let policeRepository else { return [] }
         do { return try await policeRepository.listNearby(center: center, radiusMeters: radius) }
         catch { return nil }

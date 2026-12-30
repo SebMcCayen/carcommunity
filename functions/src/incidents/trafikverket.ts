@@ -14,7 +14,7 @@
  * it with a mocked response and NEVER hit the live API.
  */
 
-import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { onSchedule, type ScheduledEvent } from 'firebase-functions/v2/scheduler';
 import { defineSecret } from 'firebase-functions/params';
 import { FieldPath, Timestamp } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
@@ -44,6 +44,9 @@ const TRAFIKVERKET_API_KEY = defineSecret('TRAFIKVERKET_API_KEY');
 
 const UPSERT_BATCH_SIZE = 400;
 const READ_PAGE_SIZE = 400;
+// Refuse an accidental national feed on every tick if the upstream filter
+// is ignored. The normal reconciliation still handles large batches.
+const CHANGE_LIMIT = 500;
 const DELETE_CONCURRENCY = 10;
 
 /**
@@ -94,7 +97,11 @@ export const httpFetcher: SituationFetcher = async (authenticationKey, changedSi
   const res = await fetch(TRAFIKVERKET_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'text/xml' },
-    body: buildTrafikverketRequestBody(authenticationKey, TRAFIKVERKET_QUERY_LIMIT, changedSince),
+    body: buildTrafikverketRequestBody(
+      authenticationKey,
+      changedSince ? CHANGE_LIMIT : TRAFIKVERKET_QUERY_LIMIT,
+      changedSince,
+    ),
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {
@@ -243,7 +250,7 @@ export function isImplausibleUpstreamDrop(
  * own {@link FETCH_TIMEOUT_MS} bound raises a `TimeoutError`, and an aborted
  * request an `AbortError`. Neither is a bug in our code or a poison payload —
  * the correct response is to skip this cycle and let the next scheduled run
- * (every 30 min) retry, NOT to crash the job and file a server-error report.
+ * retry, NOT to crash the job and file a server-error report.
  */
 const TRANSIENT_FETCH_ERROR_NAMES = new Set(['TimeoutError', 'AbortError']);
 
@@ -341,7 +348,7 @@ export async function runTrafikverketSync(
       // network failure) is a routine hiccup, not a fault in this job. Skip the
       // cycle and let the next scheduled run retry: throwing here would escape
       // the wrapped handler, crash the scheduled job and file a noisy
-      // server-error report for something that self-heals in 30 minutes. No
+      // server-error report for something that can self-heal on the next run. No
       // incident/metadata writes happen, so the previous freshness window stays
       // the authority. Only the error's name/code and the bound are logged —
       // never coordinates, ids, paths or the request body (which holds the key).
@@ -356,6 +363,14 @@ export async function runTrafikverketSync(
     throw error;
   }
   const inspection = inspectTrafikverketResponse(response);
+  if (
+    changedSince &&
+    (inspection.situationsReceived >= CHANGE_LIMIT ||
+      inspection.deviationsReceived > CHANGE_LIMIT * 2)
+  ) {
+    logger.warn('Trafikverket change batch exceeded the safety limit');
+    return zeroResult(true);
+  }
   if (changedSince && inspection.structurallyValid && inspection.situationsReceived === 0) {
     return { ...zeroResult(false), reconciliationSkipped: 'changes-only' };
   }
@@ -533,8 +548,10 @@ export async function runTrafikverketSync(
 
 // Overlap consecutive updates to tolerate scheduler jitter. A complete national
 // reconciliation still runs twice an hour, even if the delta endpoint fails.
-export function changesSince(now: Date): Date | undefined {
-  return now.getUTCMinutes() % 30 === 0 ? undefined : new Date(now.getTime() - 3 * 60_000);
+export function changesSince(now: Date, scheduled = now): Date | undefined {
+  // A delayed half-hour trigger must still reconcile the national set.
+  if (scheduled.getUTCMinutes() % 30 === 0) return undefined;
+  return new Date(now.getTime() - 3 * 60_000);
 }
 
 export const syncTrafikverket = onSchedule(
@@ -549,13 +566,13 @@ export const syncTrafikverket = onSchedule(
     schedule: '* * * * *',
     secrets: [TRAFIKVERKET_API_KEY],
   },
-  withServerErrorReporting('incidents.syncTrafikverket', async () => {
+  withServerErrorReporting('incidents.syncTrafikverket', async (event: ScheduledEvent) => {
     const now = new Date();
     await runTrafikverketSync(
       now,
       TRAFIKVERKET_API_KEY.value() || undefined,
       httpFetcher,
-      changesSince(now),
+      changesSince(now, event.scheduleTime ? new Date(event.scheduleTime) : now),
     );
   }),
 );

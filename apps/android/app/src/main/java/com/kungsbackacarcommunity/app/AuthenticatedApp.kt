@@ -1048,7 +1048,7 @@ fun AuthenticatedApp(
                     }
                 }
             }
-            val eventsRepository = remember(uid, eventsRepository) {
+            val eventsRepository = remember(uid, eventsRepository, profile?.activeMember) {
                 eventsRepository?.let { source ->
                     object : EventsRepository by source {
                         private val published = source.observePublishedEvents().inSession(sessionScope, EventsListState.Loading)
@@ -1065,10 +1065,10 @@ fun AuthenticatedApp(
                     }
                 }
             }
-            val dmRepository = remember(uid, dmRepository) {
+            val dmRepository = remember(uid, dmRepository, profile?.activeMember) {
                 dmRepository?.let { source ->
                     object : DmRepository by source {
-                        private val shared = source.observeConversations(uid).inSession(sessionScope, DmConversationsState.Loading)
+                        private val shared = source.observeConversations(uid).inSession(sessionScope, DmConversationsState.Loading, replayMillis = 0)
                         override fun observeConversations(uid: String): Flow<DmConversationsState> =
                             if (shared.value is DmConversationsState.Error) source.observeConversations(uid) else shared
                     }
@@ -2338,12 +2338,8 @@ fun AuthenticatedApp(
             // composition, so the navigation map reporting a new viewport must not
             // (and does not) recompose anything.
             //
-            // It changes WHERE the poll looks and nothing else. No extra pass, no
-            // shorter interval, no second caller: `incidents.listNearby` is
-            // rate-limited per user server-side, so the cadence stays exactly the
-            // 15 s keep-alive plus the camera-idle pulses below — and those pulses
-            // come from the SHELL camera, which is frozen while navigating, so
-            // driving adds no pulses at all.
+            // Camera and server pulses feed the same conflated channel. The
+            // 15-second sweep recovers from missed or disconnected signals.
             val navQueryViewport = remember { MutableStateFlow<MapQueryViewport?>(null) }
             LaunchedEffect(selectedTab, incidentController, incidentsLayerEnabled, lifecycleOwner) {
                 val controller = incidentController ?: return@LaunchedEffect

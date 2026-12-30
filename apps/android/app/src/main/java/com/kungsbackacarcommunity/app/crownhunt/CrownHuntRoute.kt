@@ -2,6 +2,7 @@ package com.kungsbackacarcommunity.app.crownhunt
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.kungsbackacarcommunity.app.pageState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -64,6 +65,7 @@ fun CrownHuntRoute(
         LaunchedEffect(openShop) {
             if (openShop) onShopOpened()
         }
+        val pages = com.kungsbackacarcommunity.app.LocalPages.current?.takeIf { passesMemberGate && uid != null }
         val statsState by
             remember(statsRepository, uid, passesMemberGate) {
                 if (statsRepository != null && uid != null && passesMemberGate) {
@@ -72,7 +74,7 @@ fun CrownHuntRoute(
                     flowOf(CrownStatsUiState.Loading)
                 }
             }
-                .collectAsState(initial = CrownStatsUiState.Loading)
+                .pageState(pages?.crown, CrownStatsUiState.Loading) { it is CrownStatsUiState.Loaded }
 
         // The member's own crown-hunter badge standing. Only subscribed when the
         // member gate passes (a non-member sees the teaser) and a repo + uid are
@@ -126,7 +128,7 @@ fun CrownHuntRoute(
         val historyState by remember(pointsRepository, uid, passesMemberGate) {
             if (pointsRepository != null && uid != null && passesMemberGate) pointsRepository.observeEntries(uid)
             else flowOf(PointsEntriesState.Loading)
-        }.collectAsState(initial = PointsEntriesState.Loading)
+        }.pageState(pages?.ledger, PointsEntriesState.Loading) { it is PointsEntriesState.Loaded }
 
         CrownHuntScreen(
             statsState = statsState,

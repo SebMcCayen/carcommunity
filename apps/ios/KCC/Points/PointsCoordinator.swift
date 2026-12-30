@@ -12,6 +12,7 @@ final class PointsCoordinator {
     @ObservationIgnored
     nonisolated(unsafe) private var entriesTask: Task<Void, Never>?
 
+    var selectedFilter: PointsHistoryFilter = .all
     private(set) var balance: Int64?
     private(set) var entriesState: PointsEntriesUiState
 

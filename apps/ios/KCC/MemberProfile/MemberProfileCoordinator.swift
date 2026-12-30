@@ -53,6 +53,7 @@ final class MemberProfileCoordinator {
         actionError = nil
         avatarURL = nil
         if consultBlockList, await viewerHasBlockedTarget() {
+            guard request == generation, !Task.isCancelled else { return }
             state = .blocked
             return
         }

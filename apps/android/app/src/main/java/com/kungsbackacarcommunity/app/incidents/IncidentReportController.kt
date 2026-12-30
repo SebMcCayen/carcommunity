@@ -9,6 +9,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Outcome of a report attempt, so the UI can show the right feedback. */
@@ -95,7 +96,7 @@ class IncidentReportController(
     private var revision = 0L
 
     suspend fun listenForChanges(onChange: () -> Unit) {
-        repository.changes().collect {
+        repository.changes().conflate().collect {
             onChange()
             // Immediate leading edge. Conflate bursts to one trailing refresh.
             delay(2_000)
@@ -159,8 +160,8 @@ class IncidentReportController(
 
     /**
      * The shared write path behind both [report] (current location) and
-     * [reportAt] (a picked location): file the report at [here], sweep nearby,
-     * then apply the promised marker LAST from the write alone (see [report]'s
+     * [reportAt] (a picked location): publish the report at [here] immediately,
+     * then keep the marker through the nearby sweep (see [report]'s
      * KDoc for why the ordering matters). Cancellation propagates; any other
      * failure becomes [ReportOutcome.Failed].
      */
@@ -172,12 +173,7 @@ class IncidentReportController(
             // Best-effort sweep for everything else nearby. refresh() handles its
             // own non-cancellation failures internally, so a failed refresh never
             // fails the report; cancellation still propagates.
-            refresh(here)
-            // The promised marker, applied LAST and from the write alone, so a
-            // refresh that succeeded (and replaced the whole list) can't drop it
-            // and a refresh that failed can't prevent it. add() is id-keyed, so a
-            // refresh that already returned this incident is not doubled up.
-            add(reported)
+            fetchNearby(here, IncidentRepository.DEFAULT_RADIUS_METERS, reported)
             ReportOutcome.Success(here)
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -199,6 +195,7 @@ class IncidentReportController(
     suspend fun remove(incidentId: String): Boolean {
         return try {
             repository.remove(incidentId)
+            revision++
             nearbyFlow.value = nearbyFlow.value.filterNot { it.id == incidentId }
             true
         } catch (cancellation: CancellationException) {
@@ -234,6 +231,7 @@ class IncidentReportController(
         }
         return try {
             val result = repository.confirm(incidentId)
+            revision++
             // Reconcile to the AUTHORITATIVE counts, overwriting the optimistic
             // guess. The clear-vote fields move too: a confirmation can SWITCH the
             // caller's earlier "it's gone" vote, which un-fades the marker. Patching
@@ -323,6 +321,7 @@ class IncidentReportController(
 
         return try {
             val result = repository.reportCleared(incidentId, fix)
+            revision++
             nearbyFlow.value =
                 if (result.removed) {
                     nearbyFlow.value.filterNot { it.id == incidentId }
@@ -420,6 +419,10 @@ class IncidentReportController(
      * clearing it.
      */
     suspend fun refresh(center: LatLng, radiusMeters: Double = IncidentRepository.DEFAULT_RADIUS_METERS) {
+        fetchNearby(center, radiusMeters, null)
+    }
+
+    private suspend fun fetchNearby(center: LatLng, radiusMeters: Double, reported: Incident?) {
         val request = ++revision
         val fetched =
             try {
@@ -431,7 +434,10 @@ class IncidentReportController(
                 // Any real fetch failure leaves the previous list intact.
                 return
             }
-        if (request == revision) nearbyFlow.value = fetched
+        if (request != revision) return
+        nearbyFlow.value = if (reported != null && fetched.none { it.id == reported.id }) {
+            fetched + reported
+        } else fetched
     }
 
     /**

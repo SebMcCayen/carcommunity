@@ -192,6 +192,26 @@ class IncidentReportControllerTest {
     private val here = LatLng(longitude = 12.0757, latitude = 57.4874)
 
     @Test
+    fun `a signal wakes the map immediately and bursts have just one trailing refresh`() = runTest {
+        val updates = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+        val fake = object : IncidentRepository by FakeIncidentRepository() {
+            override fun changes() = updates
+        }
+        val controller = IncidentReportController(fake) { here }
+        var pulses = 0
+        backgroundScope.launch { controller.listenForChanges { pulses++ } }
+        runCurrent()
+        updates.emit(Unit)
+        runCurrent()
+        assertEquals(1, pulses)
+        repeat(5) { updates.emit(Unit) }
+        advanceTimeBy(2_001)
+        assertEquals(2, pulses)
+        advanceTimeBy(5_000)
+        assertEquals(2, pulses)
+    }
+
+    @Test
     fun `report publishes before a slow follow-up and rejects an older refresh`() = runTest {
         val gate = CompletableDeferred<Unit>()
         val fake = object : IncidentRepository by FakeIncidentRepository() {

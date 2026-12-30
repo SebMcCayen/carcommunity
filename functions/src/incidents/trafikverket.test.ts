@@ -246,9 +246,18 @@ describe('runTrafikverketSync — transient upstream fetch handling (issue #1002
 });
 
 describe('Trafikverket change feed', () => {
+  it('bounds extra reads if a change query returns the national dataset', async () => {
+    const fetcher = async () => ({ RESPONSE: { RESULT: [{ Situation: Array(500).fill({}) }] } });
+    const result = await runTrafikverketSync(new Date(), 'test', fetcher, new Date());
+    expect(result).toMatchObject({ skipped: true, upserted: 0, missingDeleted: 0 });
+  });
+
   it('overlaps consecutive windows and keeps two full reconciliations per hour', async () => {
     expect(changesSince(new Date('2026-04-04T11:00:20Z'))).toBeUndefined();
     expect(changesSince(new Date('2026-04-04T11:30:25Z'))).toBeUndefined();
+    expect(
+      changesSince(new Date('2026-04-04T11:31:05Z'), new Date('2026-04-04T11:30:00Z')),
+    ).toBeUndefined();
     const since = changesSince(new Date('2026-04-04T11:31:00Z'));
     const fetcher = vi.fn(async () => ({ RESPONSE: { RESULT: [{ Situation: [] }] } }));
     const result = await runTrafikverketSync(new Date(), 'test', fetcher, since);

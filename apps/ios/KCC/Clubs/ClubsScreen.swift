@@ -35,6 +35,7 @@ struct ClubsScreen: View {
             }
         }
         .refreshable { await coordinator?.reload() }
+        .onDisappear { coordinator?.leavePage() }
         .sheet(isPresented: $showsCreate) {
             if let coordinator { ClubCreateSheet(coordinator: coordinator) }
         }
@@ -125,6 +126,7 @@ struct ClubsScreen: View {
             Text("clubs.readOnly").font(.footnote).foregroundStyle(KccTheme.secondary)
         } else {
             Text("clubs.directory").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if coordinator.loading && coordinator.clubs.isEmpty { PagePlaceholder() }
             if !coordinator.loading && !coordinator.failed && coordinator.otherClubs.isEmpty && coordinator.nextCursor == nil {
                 Text("clubs.empty")
             }

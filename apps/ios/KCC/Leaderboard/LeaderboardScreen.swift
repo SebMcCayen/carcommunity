@@ -29,6 +29,7 @@ struct LeaderboardScreen: View {
         .kccReadingSurface(pageBackground: true)
         .tint(KccTheme.driver)
         .task { coordinator?.start() }
+        .onDisappear { coordinator?.pause() }
     }
 
     @ViewBuilder

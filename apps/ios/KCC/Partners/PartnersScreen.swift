@@ -23,16 +23,15 @@ struct PartnersScreen: View {
     var initialCompanyId: String? = nil
     var sponsoredEntry = false
 
-    @State private var section: PartnersSection = .directory
     @State private var path: [PartnerDestination] = []
 
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                PartnersTabs(selection: $section)
+                PartnersTabs(selection: $coordinator.section)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: KccSpacing.s4) {
-                        switch section {
+                        switch coordinator.section {
                         case .directory: directoryContent
                         case .saved: savedContent
                         }

@@ -77,7 +77,7 @@ class DriveHistoryCoordinator(
                     tier = page.tier,
                     hiddenDriveCount = page.hiddenDriveCount ?: 0,
                     hasMore = page.hasMore,
-                ).also { preview?.replace(it.copy(hasMore = false)) }
+                ).also { preview?.replace(it.takeIf { page.tier == DriveSubscriptionTier.COMMUNITY }) }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {

@@ -21,7 +21,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.kungsbackacarcommunity.app.design.KccButton as Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -285,9 +284,7 @@ fun ChatPeekPage(
                         )
 
                     loaded == null ->
-                        CircularProgressIndicator(
-                            modifier = Modifier.align(Alignment.Center),
-                        )
+                        com.kungsbackacarcommunity.app.PagePlaceholder(Modifier.align(Alignment.Center))
 
                     loaded.messages.isEmpty() ->
                         Text(
