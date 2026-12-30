@@ -450,8 +450,10 @@ final class MessageReactionOptimisticTests: XCTestCase {
         var mutation: CheckedContinuation<MessageReactionConfirmation, any Error>?
         var read: CheckedContinuation<[String: MessageReactionChoice], any Error>?
         var operation: String?
+        var expectedVersion: Int?
+        var desired: String?
         func set(_ id: String, emoji: String?, version: Int, operation: String) async throws -> MessageReactionConfirmation {
-            self.operation = operation
+            self.operation = operation; expectedVersion = version; desired = emoji
             return try await withCheckedThrowingContinuation { mutation = $0 }
         }
         func get(_ ids: [String]) async throws -> [String: MessageReactionChoice] {
@@ -476,6 +478,51 @@ final class MessageReactionOptimisticTests: XCTestCase {
         }
         XCTFail("Timed out waiting for reaction request", file: file, line: line)
     }
+    func testColdChipUsesFetchedVersionAndDoesNotLockOtherMessages() async {
+        let remote = Remote()
+        let store = makeStore(remote)
+        store.register("m", counts: ["1f44d": 2, "1f602": 1])
+        store.select("m"); store.choose("1f44d")
+        XCTAssertNil(store.selectedID)
+        XCTAssertEqual(store.displayedCounts("m", fallback: [:])["1f44d"], 3)
+        XCTAssertNil(store.history.cached(store.room, id: "m"))
+        await waitUntil { remote.read != nil }
+        store.register("b", counts: [:])
+        store.own["b"] = MessageReactionChoice(emojiID: nil, version: 0)
+        store.react("b", "1f602")
+        await waitUntil { remote.mutation != nil }
+        remote.resolve("1f602", counts: ["1f602": 1])
+        await waitUntil { store.own["b"]?.version == 2 }
+        XCTAssertTrue(store.busy)
+        remote.read?.resume(returning: ["m": MessageReactionChoice(emojiID: "1f602", version: 1)])
+        remote.read = nil
+        await waitUntil { remote.mutation != nil }
+        XCTAssertEqual(remote.expectedVersion, 1)
+        XCTAssertEqual(store.displayedCounts("m", fallback: [:]), ["1f44d": 3])
+        remote.resolve("1f44d", counts: ["1f44d": 3])
+        await waitUntil { !store.busy }
+        store.stop(); store.history.clear()
+    }
+
+    func testRepeatedChipTapQueuesRemovalAfterConfirmation() async {
+        let remote = Remote()
+        let store = makeStore(remote)
+        store.register("m", counts: ["1f44d": 2])
+        store.own["m"] = MessageReactionChoice(emojiID: nil, version: 1)
+        store.react("m", "1f44d")
+        await waitUntil { remote.mutation != nil }
+        store.react("m", "1f44d")
+        XCTAssertEqual(store.displayedCounts("m", fallback: [:]), ["1f44d": 2])
+        remote.resolve("1f44d", counts: ["1f44d": 3])
+        await waitUntil { remote.mutation != nil }
+        XCTAssertEqual(remote.expectedVersion, 2)
+        XCTAssertNil(remote.desired)
+        remote.resolve(nil, counts: ["1f44d": 2])
+        await waitUntil { !store.busy }
+        XCTAssertNil(store.own["m"]?.emojiID)
+        store.stop(); store.history.clear()
+    }
+
     func testAddChangeAndRemovalAppearBeforeServerCompletes() async {
         let cases: [(String?, String?, [String: Int], [String: Int])] = [
             (nil, "1f44d", [:], ["1f44d": 1]),

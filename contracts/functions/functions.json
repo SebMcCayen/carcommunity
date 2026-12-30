@@ -1677,7 +1677,16 @@
     {
       "name": "chatReactions.set",
       "domain": "chatReactions",
-      "description": "Sets the authenticated caller's one desired emoji or null on an authorized Community, convoy, DM or event message. Strict catalog IDs, expectedVersion and operationId; transactional account/product/membership/block/pause checks, shared request/mutation budget, idempotent receipts, no notification or unread effects. Default-off chatReactions flag. Club reactions use the Driver-owned adapter.",
+      "description": "Sets the authenticated caller's one desired emoji or null on an authorized Community, convoy, DM or event message. Strict catalog IDs, expectedVersion and operationId, optional shareIdentity for new visible selections; transactional account/product/membership/block/pause checks, shared request/mutation budget, idempotent receipts, no notification or unread effects. Default-off chatReactions flag. Club reactions use the Driver-owned adapter.",
+      "access": "authenticated",
+      "appCheck": true,
+      "status": "implemented",
+      "source": "contracts/chat-reactions-v1/README.md"
+    },
+    {
+      "name": "chatReactions.list",
+      "domain": "chatReactions",
+      "description": "On-demand page of up to 20 visible reactions for one currently accessible message, optionally filtered by emoji. New shared choices only. Checks blocks in both directions, membership, visibility, epoch, feature flag and shared request budget. Clubs use Driver.",
       "access": "authenticated",
       "appCheck": true,
       "status": "implemented",

@@ -2341,6 +2341,15 @@
     <string name="convoy_invitationDecline">Neka</string>
     <string name="convoy_invitationInboxHint">Finns kvar i Notifikationer</string>
     <string name="convoy_invitationClosesIn">Rutan stängs om %1$d s</string>
+    <string name="reactions_details">Visa vem som reagerat</string>
+    <string name="reactions_title">Reaktioner</string>
+    <string name="reactions_everyone">Alla</string>
+    <string name="reactions_you">Du</string>
+    <string name="reactions_member">Medlem</string>
+    <string name="reactions_close">Stäng</string>
+    <string name="reactions_empty">Inga synliga namn</string>
+    <string name="reactions_privacy">Alla reaktioner räknas, även när namnet är dolt.</string>
+    <string name="reactions_loadError">Kunde inte hämta reaktionerna. Försök igen.</string>
     <string name="reactions_all">Alla emojier</string>
     <string name="reactions_search">Sök emoji</string>
     <string name="reactions_frequent">Mest använda</string>

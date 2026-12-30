@@ -33100,6 +33100,57 @@
         }
       }
     },
+    "reactions.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stäng"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "reactions.details": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visa vem som reagerat"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See who reacted"
+          }
+        }
+      }
+    },
+    "reactions.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inga synliga namn"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No visible names"
+          }
+        }
+      }
+    },
     "reactions.error": {
       "extractionState": "manual",
       "localizations": {
@@ -33113,6 +33164,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Could not save the reaction. Try again."
+          }
+        }
+      }
+    },
+    "reactions.everyone": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All"
           }
         }
       }
@@ -33134,6 +33202,40 @@
         }
       }
     },
+    "reactions.loadError": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunde inte hämta reaktionerna. Försök igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load reactions. Try again."
+          }
+        }
+      }
+    },
+    "reactions.member": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medlem"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Member"
+          }
+        }
+      }
+    },
     "reactions.more": {
       "extractionState": "manual",
       "localizations": {
@@ -33147,6 +33249,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show more"
+          }
+        }
+      }
+    },
+    "reactions.privacy": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alla reaktioner räknas, även när namnet är dolt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Counts include reactions with hidden names."
           }
         }
       }
@@ -33198,6 +33317,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Search emoji"
+          }
+        }
+      }
+    },
+    "reactions.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reaktioner"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reactions"
+          }
+        }
+      }
+    },
+    "reactions.you": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You"
           }
         }
       }

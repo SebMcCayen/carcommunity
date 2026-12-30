@@ -49,7 +49,7 @@ beforeAll(async () => {
 describe.runIf(!!process.env.FIREBASE_AUTH_EMULATOR_HOST)(
   'deployed callable contract through Auth and Functions emulators',
   () => {
-    it('requires sign-in and invokes both named endpoints with a canonical authenticated actor', async () => {
+    it('requires sign-in and invokes all three named endpoints with a canonical authenticated actor', async () => {
       const projectId = process.env.GCLOUD_PROJECT ?? 'demo-test';
       const app = initializeApp({ projectId, apiKey: 'demo-key' }, `reaction-http-${Date.now()}`);
       try {
@@ -60,6 +60,11 @@ describe.runIf(!!process.env.FIREBASE_AUTH_EMULATOR_HOST)(
         const functions = getFunctions(app, 'europe-west1');
         connectFunctionsEmulator(functions, '127.0.0.1', 5001);
         const readMine = httpsCallable(functions, 'chatReactions-getMine');
+        const setChoice = httpsCallable(functions, 'chatReactions-set');
+        const listChoices = httpsCallable(functions, 'chatReactions-list');
+        await expect(listChoices({ ...community, messageId: 'message' })).rejects.toMatchObject({
+          code: 'functions/unauthenticated',
+        });
         await expect(readMine({ ...community, messageIds: ['message'] })).rejects.toMatchObject({
           code: 'functions/unauthenticated',
         });
@@ -77,8 +82,13 @@ describe.runIf(!!process.env.FIREBASE_AUTH_EMULATOR_HOST)(
         await db
           .doc(`carCommunityAccess/${credential.user.uid}`)
           .set({ initialized: true }, { merge: true });
-        const response = await httpsCallable(functions, 'chatReactions-set')(input());
+        const response = await setChoice(input({ shareIdentity: true }));
         expect(response.data).toMatchObject({ messageId: 'message', emojiId: '1f44d', version: 1 });
+        const page = await listChoices({ ...community, messageId: 'message' });
+        expect(page.data).toMatchObject({
+          items: [{ mine: true, emojiId: '1f44d' }],
+          cursor: null,
+        });
         const mine = await readMine({ ...community, messageIds: ['message'] });
         expect(mine.data).toMatchObject({
           items: [{ messageId: 'message', emojiId: '1f44d', version: 1 }],
@@ -114,6 +124,80 @@ beforeEach(async () => {
 });
 
 describe('server-only message reaction transactions', () => {
+  it('only lists new shared reactions and rechecks visibility, filters and removal', async () => {
+    const target = { ...community, messageId: 'message' };
+    const service = engine();
+    await db
+      .doc(`users/${actor}`)
+      .update({ displayName: 'Ada', avatarPath: `profileImages/${actor}/a.jpg`, email: 'private' });
+    await service.set(actor, input());
+    expect((await service.list(actor, target)).items).toEqual([]);
+    const shared = input({
+      shareIdentity: true,
+      expectedVersion: 1,
+      emojiId: '1f602',
+      operationId: 'shared-selection-002',
+    });
+    await service.set(actor, shared);
+    await service.set(actor, shared);
+    expect((await service.list(actor, { ...target, emojiId: '1f44d' })).items).toEqual([]);
+    expect(await service.list(actor, { ...target, emojiId: '1f602' })).toEqual({
+      items: [
+        {
+          displayName: 'Ada',
+          avatarPath: `profileImages/${actor}/a.jpg`,
+          mine: true,
+          emojiId: '1f602',
+        },
+      ],
+      cursor: null,
+    });
+    await service.set(
+      actor,
+      input({ emojiId: null, expectedVersion: 2, operationId: 'shared-selection-003' }),
+    );
+    expect((await service.list(actor, target)).items).toEqual([]);
+    await db.doc(parent).update({ hidden: true });
+    await expect(service.list(actor, target)).rejects.toMatchObject({ code: 'not-found' });
+  });
+  it('filters both block directions independently of the author and never exposes other message epochs', async () => {
+    const target = { ...community, messageId: 'message' };
+    await db.doc(parent).update({ senderUid: actor });
+    await db
+      .doc(`users/${other}`)
+      .update({ displayName: 'Kai', avatarPath: 'profileImages/someone/other.jpg' });
+    await engine(other).set(other, input({ shareIdentity: true }));
+    expect((await engine().list(actor, target)).items).toEqual([
+      { displayName: 'Kai', avatarPath: null, mine: false, emojiId: '1f44d' },
+    ]);
+    for (const edge of [
+      `userBlocks/${actor}/blocked/${other}`,
+      `userBlocks/${other}/blocked/${actor}`,
+    ]) {
+      await db.doc(edge).set({});
+      expect((await engine().list(actor, target)).items).toEqual([]);
+      await db.doc(edge).delete();
+    }
+    await db.doc(parent).update({ createdAt: Timestamp.fromMillis(123) });
+    expect((await engine().list(actor, target)).items).toEqual([]);
+  });
+  it('paginates without private IDs and rechecks access for every page', async () => {
+    const target = { ...community, messageId: 'message' };
+    for (let i = 0; i < 21; i++) {
+      const uid = 'reader-' + i;
+      await db.doc(`users/${uid}`).set({ displayName: uid });
+      await db.doc(`carCommunityAccess/${uid}`).set({ initialized: true });
+      await engine(uid).set(uid, input({ shareIdentity: true }));
+    }
+    const first = await engine().list(actor, target);
+    expect(first.items).toHaveLength(20);
+    const next = { ...target, cursor: first.cursor! };
+    const last = await engine().list(actor, next);
+    expect(last.cursor).toBeNull();
+    expect(new Set([...first.items, ...last.items].map((x) => x.displayName)).size).toBe(21);
+    await db.doc(`users/${actor}`).update({ suspended: true });
+    await expect(engine().list(actor, next)).rejects.toBeDefined();
+  });
   it('sets, replaces and removes one choice; replay of an older receipt never resurrects it', async () => {
     const first = input();
     expect((await engine().set(actor, first)).version).toBe(1);
@@ -149,7 +233,10 @@ describe('server-only message reaction transactions', () => {
       engine().set(actor, input({ emojiId: '1f602', operationId: 'reaction-operation-002' })),
     ]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect((await db.doc(`chatReactionRateLimits/${actor}`).get()).data()).toMatchObject({ requests: 2, changes: 1 });
+    expect((await db.doc(`chatReactionRateLimits/${actor}`).get()).data()).toMatchObject({
+      requests: 2,
+      changes: 1,
+    });
     const counts = (await db.doc(parent).get()).get('reactionCounts') as Record<string, number>;
     expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(1);
   });
@@ -302,7 +389,9 @@ describe('server-only message reaction transactions', () => {
     await expect(engine().getMine(actor, community, ['missing-target'])).rejects.toMatchObject({
       code: 'resource-exhausted',
     });
-    await expect(engine().set(actor, input({ messageId: 'missing-target' }))).rejects.toMatchObject({ code: 'resource-exhausted' });
+    await expect(engine().set(actor, input({ messageId: 'missing-target' }))).rejects.toMatchObject(
+      { code: 'resource-exhausted' },
+    );
     expect((await db.doc(`chatReactionRateLimits/${actor}`).get()).get('requests')).toBe(120);
   });
   it('isolates missing, expired, hidden and blocked targets without disclosing their own state', async () => {
@@ -314,23 +403,48 @@ describe('server-only message reaction transactions', () => {
       invalidEpoch: { createdAt: null },
       hidden: { hidden: true },
       blocked: { senderUid: 'blocked-author' },
-    })) batch.set(db.doc(`communityChat/global/messages/${id}`), {
-      senderUid: other, text: 'Unavailable fixture', createdAt: Timestamp.now(), ...patch,
-    });
+    }))
+      batch.set(db.doc(`communityChat/global/messages/${id}`), {
+        senderUid: other,
+        text: 'Unavailable fixture',
+        createdAt: Timestamp.now(),
+        ...patch,
+      });
     await batch.commit();
-    await engine().set(actor, input({ messageId: 'blocked', operationId: 'reaction-block-fixture-01' }));
+    await engine().set(
+      actor,
+      input({ messageId: 'blocked', operationId: 'reaction-block-fixture-01' }),
+    );
     await db.doc(`userBlocks/blocked-author/blocked/${actor}`).set({});
-    expect((await engine().getMine(actor, community, ['expired', 'message', 'expiresAlias', 'invalidEpoch', 'hidden', 'missing', 'blocked', 'message'])).items)
-      .toEqual([{ messageId: 'message', emojiId: '1f44d', version: 1 }]);
+    expect(
+      (
+        await engine().getMine(actor, community, [
+          'expired',
+          'message',
+          'expiresAlias',
+          'invalidEpoch',
+          'hidden',
+          'missing',
+          'blocked',
+          'message',
+        ])
+      ).items,
+    ).toEqual([{ messageId: 'message', emojiId: '1f44d', version: 1 }]);
     expect((await db.doc(`chatReactionRateLimits/${actor}`).get()).get('requests')).toBe(3);
     await db.doc(`users/${actor}`).update({ suspended: true });
     await expect(engine().getMine(actor, community, ['message', 'missing'])).rejects.toBeDefined();
   });
   it('charges rejected mutations and unavailable reads without spending the change budget', async () => {
     await engine().set(actor, input());
-    await expect(engine().set(actor, input({ emojiId: '1f602' }))).rejects.toMatchObject({ code: 'already-exists' });
-    await expect(engine().set(actor, input({ operationId: 'reaction-conflict-002' }))).rejects.toMatchObject({ code: 'aborted' });
-    await expect(engine().set(actor, input({ messageId: 'missing' }))).rejects.toMatchObject({ code: 'not-found' });
+    await expect(engine().set(actor, input({ emojiId: '1f602' }))).rejects.toMatchObject({
+      code: 'already-exists',
+    });
+    await expect(
+      engine().set(actor, input({ operationId: 'reaction-conflict-002' })),
+    ).rejects.toMatchObject({ code: 'aborted' });
+    await expect(engine().set(actor, input({ messageId: 'missing' }))).rejects.toMatchObject({
+      code: 'not-found',
+    });
     expect((await engine().getMine(actor, community, ['missing'])).items).toEqual([]);
     const rate = (await db.doc(`chatReactionRateLimits/${actor}`).get()).data()!;
     expect(rate).toMatchObject({ requests: 5, changes: 1 });

@@ -56,7 +56,38 @@ Unavailable targets (missing, expired, hidden or blocked) are omitted individual
 other valid targets in the same batch still return their state. Omission never
 means an empty reaction and never exposes a cached private record. Account and
 room authorization failures still reject the entire request.
-There is no actor roster or cross-user history endpoint.
+
+## Reaction details
+
+New native clients include optional `shareIdentity: true` in a versioned set.
+Only **changed, non-null** choices with this marker get two server-generated
+list keys. No backfill. Legacy writes and removals replace the whole record
+without keys. No-op and replay cannot publish a previous choice. Totals can
+therefore exceed the number of visible names.
+
+Short tap adds, replaces or removes. The menu closes and local counts update
+before network I/O, even on a cold own-state cache. In that case the client
+resolves the previous choice/version in the background before sending set.
+Omitted targets fail closed. Pending presentation and ordering are per message.
+
+Long press opens details for the chosen emoji with an All tab. CarCommunity
+exposes `chatReactions-list` and Driver exposes `driver-clubsListMessageReactions`
+for clubs only. Input is `{scope, roomId, messageId, emojiId?, cursor?}`.
+Omit emojiId for all. Each page rechecks read access, target epoch/visibility,
+both directions of blocks and the shared request budget. Output contains
+`items` (displayName, validated profile image path, mine, emojiId) and a
+nullable random cursor. Never treat a filtered empty page as the last page
+unless the cursor is null. No cross-message history, client access to private
+records, identity cache or new listener.
+
+Single-field indexed keys combine an epoch-bound target prefix with a random
+UUID, optionally scoped to an emoji. Each explicit page reads up to 21 reaction
+records plus at most 20 profiles and 40 block edges, in addition to the usual
+authority, target and rate checks. One guard write per authorized page.
+Profile images use existing Storage access. Existing cleanup removes keys
+with the private record. Deploy both updated backends before shipping new
+clients (old strict schemas reject the optional field). Roll back clients
+first. Keep the existing feature flag as the emergency off switch.
 
 Canonical message roots are `communityChat/global/messages`,
 `convoyChats/{id}/messages`, `conversations/{id}/messages`, `events/{id}/messages`,

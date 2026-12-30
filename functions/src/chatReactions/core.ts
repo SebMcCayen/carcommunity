@@ -13,6 +13,8 @@ export const roomSchema = z.object({
 export const setSchema = roomSchema
   .extend({
     messageId: id,
+    // Legacy clients and unchanged/replayed selections stay anonymous.
+    shareIdentity: z.literal(true).optional(),
     emojiId: z
       .string()
       .refine((value) => allowedEmojiIds.has(value))
@@ -25,6 +27,17 @@ export const setSchema = roomSchema
     operationId: z.string().regex(/^[A-Za-z0-9_-]{16,160}$/),
   })
   .strict();
+export const listSchema = roomSchema
+  .extend({
+    messageId: id,
+    emojiId: z
+      .string()
+      .refine((value) => allowedEmojiIds.has(value))
+      .optional(),
+    cursor: z.string().uuid().optional(),
+  })
+  .strict();
+export type ReactionListInput = z.infer<typeof listSchema>;
 export const mineSchema = roomSchema.extend({ messageIds: z.array(id).min(1).max(50) }).strict();
 export type ReactionInput = z.infer<typeof setSchema>;
 export type ReactionRoom = z.infer<typeof roomSchema>;
