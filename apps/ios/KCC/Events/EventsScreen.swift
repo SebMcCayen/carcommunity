@@ -83,9 +83,7 @@ struct EventsScreen: View {
 
     private var loadingState: some View {
         VStack(spacing: KccSpacing.s3) {
-            ProgressView()
-            Text("events.loading")
-                .foregroundStyle(.secondary)
+            PagePlaceholder()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

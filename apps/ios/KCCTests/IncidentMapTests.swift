@@ -547,6 +547,22 @@ final class IncidentMapTests: XCTestCase {
     }
 
     @MainActor
+    func testServerSignalRefreshesBeforeNextPoll() async {
+        let repository = FakeIncidentRepository()
+        let coordinator = IncidentMapCoordinator(
+            incidentRepository: repository, policeRepository: nil, currentUid: "me", pollInterval: .seconds(60)
+        )
+        let surface = Self.surface()
+        coordinator.start(surface: surface, provider: StubLocationProvider(authorization: .whileInUse))
+        defer { coordinator.stop() }
+        await waitUntil { repository.listCalls > 0 }
+        repository.nearby = [Self.incident(id: "crash", type: .accident)]
+        repository.wake?.yield(())
+        await waitUntil { !surface.incidentMarkers.isEmpty }
+        XCTAssertEqual(coordinator.incidents.first?.id, "crash")
+    }
+
+    @MainActor
     func testDisablingTrafficAlertsClearsMarkersAndSuppressesPolling() async {
         let repository = FakeIncidentRepository()
         repository.nearby = [Self.incident(id: "imported", type: .roadwork, source: "trafikverket")]
@@ -694,6 +710,8 @@ final class IncidentMapTests: XCTestCase {
 
     private final class FakeIncidentRepository: IncidentRepository, @unchecked Sendable {
         private let lock = NSLock()
+        var wake: AsyncStream<Void>.Continuation?
+        func changes() -> AsyncStream<Void> { AsyncStream { wake = $0 } }
         private(set) var reportCalls = 0
         private(set) var clearCalls = 0
         private(set) var listCalls = 0

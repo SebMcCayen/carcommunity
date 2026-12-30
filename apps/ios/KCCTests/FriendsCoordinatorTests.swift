@@ -9,6 +9,20 @@ import XCTest
 /// Firebase — the repositories are scripted fakes.
 final class FriendsCoordinatorTests: XCTestCase {
 
+    @MainActor
+    func testSessionReusesFriendsUntilMutation() async {
+        let source = FakeFriendsRepository()
+        let session = SessionFriends(source)
+        _ = await session.list()
+        _ = await session.list()
+        XCTAssertEqual(source.listCalls, 1)
+        _ = await session.remove(friendUid: "friend")
+        _ = await session.list()
+        XCTAssertEqual(source.listCalls, 2)
+        _ = await SessionFriends(source).list()
+        XCTAssertEqual(source.listCalls, 3)
+    }
+
     // MARK: - fakes
 
     private final class FakeFriendsRepository: FriendsRepository, @unchecked Sendable {

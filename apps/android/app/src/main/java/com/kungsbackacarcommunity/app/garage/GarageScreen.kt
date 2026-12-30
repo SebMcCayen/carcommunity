@@ -70,12 +70,7 @@ fun GarageScreen(
         ownerShortcutEnabled = false,
     ) {
             when (state) {
-                GarageState.Loading ->
-                    Text(
-                        text = stringResource(R.string.garage_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                GarageState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
 
                 GarageState.Error -> {
                     Text(

@@ -330,7 +330,7 @@ struct ProfileScreen: View {
 
     @ViewBuilder private var profileDetails: some View {
         switch coordinator.state {
-        case .loading: ProgressView().frame(maxWidth: .infinity)
+        case .loading: PagePlaceholder().frame(maxWidth: .infinity)
         case .loaded(let profile):
             if let bio = profile?.bio?.trimmingCharacters(in: .whitespacesAndNewlines), !bio.isEmpty {
                 Text(bio).font(.body).frame(maxWidth: .infinity, alignment: .leading)

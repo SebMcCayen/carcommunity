@@ -108,7 +108,11 @@ class FriendsCoordinator(
         )
     }
 
-    private val statusState = MutableStateFlow<FriendsStatus>(FriendsStatus.Loading)
+    private val statusState = MutableStateFlow<FriendsStatus>(
+        (repository as? com.kungsbackacarcommunity.app.SessionFriends)?.preview()?.let {
+            FriendsStatus.Loaded(friends = it.friends, incoming = it.incoming, outgoing = it.outgoing)
+        } ?: FriendsStatus.Loading,
+    )
     val status: StateFlow<FriendsStatus> = statusState.asStateFlow()
 
     private val addState = MutableStateFlow<AddFriendState>(AddFriendState.Idle)

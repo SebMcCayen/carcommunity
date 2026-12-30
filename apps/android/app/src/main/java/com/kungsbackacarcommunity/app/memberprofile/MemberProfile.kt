@@ -132,6 +132,7 @@ sealed interface MemberProfileState {
          * [MemberProfileResult.Loaded.pointsBalance]). Null renders as "0 p".
          */
         val pointsBalance: Long? = null,
+        val loadingSections: Boolean = false,
     ) : MemberProfileState
 }
 

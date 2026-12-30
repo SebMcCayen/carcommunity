@@ -129,6 +129,9 @@ struct ShellView: View {
     @State private var lastKnownLevel: Int?
     @State private var celebration: LevelCelebrationCue?
 
+    @State private var sessionGarage: GarageCoordinator?
+    @State private var sessionHistory: DriveHistoryCoordinator?
+    @State private var sessionPoints: PointsCoordinator?
     @State private var startDrivingGarage: GarageCoordinator?
     @State private var convoyManagementCoordinator: ConvoyManagementCoordinator?
     @State private var convoyAwareness = ConvoyAwarenessCoordinator()
@@ -896,7 +899,10 @@ struct ShellView: View {
                 )
             }
         case .garage:
-            panelTab { GaragePanel() }
+            panelTab {
+                if let sessionGarage { GaragePanel(coordinator: sessionGarage) }
+                else { PagePlaceholder() }
+            }
         case .create:
             // Create is an action, never a destination. `tabSelection` keeps
             // Map selected and presents Start driving (or Stop) instead.
@@ -1789,6 +1795,7 @@ struct ShellView: View {
 
     private func myDrives(showsNavigationTitle: Bool = false) -> some View {
         DrivesPanel(
+            coordinator: sessionHistory ?? DriveHistoryCoordinator(repository: nil),
             sharingEnabled: FeatureGate.isAvailable(
                 flags: featureFlags, flag: .socialSharing, memberGated: false, access: access
             ),
@@ -1853,7 +1860,7 @@ struct ShellView: View {
             routeNavigation { myDrives(showsNavigationTitle: true) }
         case .points:
             routeNavigation {
-                PointsScreen(uid: signedInUid)
+                if let sessionPoints { PointsScreen(coordinator: sessionPoints) } else { PagePlaceholder() }
             }
         case .events:
             // The read-only events list, opened from the Social hub. The
@@ -2427,10 +2434,7 @@ struct ShellView: View {
             closeAddressSearch()
             selectMapReading(.stopLive)
         } else if actions.showChooser {
-            startDrivingGarage = GarageCoordinator(
-                repository: FirebaseVehiclesRepository.createIfAvailable(),
-                uid: signedInUid
-            )
+            startDrivingGarage = sessionGarage
             showStartDriving = true
         } else {
             routes = routes.opening(.liveLocation)
@@ -2849,7 +2853,14 @@ struct ShellView: View {
         partnerCompanyDestination = nil
 
         navigationDestination = nil
-        let friends = FirebaseFriendsRepository.createIfAvailable()
+        let friends = FirebaseFriendsRepository.createIfAvailable().map { SessionFriends($0) }
+        sessionGarage = GarageCoordinator(
+            repository: FirebaseVehiclesRepository.createIfAvailable(),
+            subscriptionRepository: FirebaseSubscriptionStateRepository.createIfAvailable(),
+            uid: uid
+        )
+        sessionHistory = DriveHistoryCoordinator(repository: FirebaseDriveHistoryRepository.createIfAvailable())
+        sessionPoints = PointsCoordinator(repository: FirebasePointsRepository.createIfAvailable(), uid: uid)
         let conversations = FirebaseConversationsRepository.createIfAvailable()
         let notifications = FirebaseNotificationsRepository.createIfAvailable()
         notificationsAvailable = notifications != nil && uid != nil

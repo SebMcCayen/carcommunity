@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
@@ -65,7 +64,7 @@ fun WhatsNewRoute(modifier: Modifier = Modifier) {
                     modifier = Modifier.fillMaxWidth().padding(KccSpacing.s6),
                     contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    com.kungsbackacarcommunity.app.PagePlaceholder()
                 }
             }
         // Loaded: WhatsNewScreen renders the cards, or its own empty-state copy

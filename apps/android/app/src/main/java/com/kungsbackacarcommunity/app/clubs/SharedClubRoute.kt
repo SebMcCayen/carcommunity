@@ -33,6 +33,7 @@ fun SharedClubRoute(
     initialClubId: String? = null,
     onInitialClubConsumed: () -> Unit = {},
 ) {
+    val pages = com.kungsbackacarcommunity.app.LocalPages.current
     val context = LocalContext.current
     val repo = remember(uid, repository) { repository ?: FirebaseClubRepository.createIfAvailable(context, uid) }
     key(uid, repo) {
@@ -43,7 +44,8 @@ fun SharedClubRoute(
         val invitationSource = remember(repo) { repo?.observeInvitationsRevision() ?: kotlinx.coroutines.flow.flowOf(null) }
         val invitationsRevision by invitationSource.collectAsStateWithLifecycle(initialValue = null)
         var state by remember { mutableStateOf<ClubState?>(null) }
-        var directory by remember { mutableStateOf(ClubPage<Club>(emptyList(), null)) }
+        var directory by remember(pages) { mutableStateOf(pages?.directory?.read() ?: ClubPage<Club>(emptyList(), null)) }
+        var directoryReady by remember(pages) { mutableStateOf(pages?.directory?.read() != null) }
         var selected by remember { mutableStateOf<Club?>(null) }
         var tab by remember { mutableIntStateOf(if (initialClubId == null) 0 else 1) }
         var openingClub by remember { mutableStateOf(false) }
@@ -66,7 +68,7 @@ fun SharedClubRoute(
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
         LaunchedEffect(repo, enabled, access, invitationsRevision, refresh) {
-            if (!enabled || repo == null) { state = null; selected = null; directory = ClubPage(emptyList(), null); return@LaunchedEffect }
+            if (!enabled || repo == null) { state = null; selected = null; return@LaunchedEffect }
             error = null
             try {
                 val freshState = repo.state()
@@ -74,9 +76,22 @@ fun SharedClubRoute(
                 // A map link can select our own club in the directory tab.
                 // Keep that detail fresh after management without replacing other selections.
                 freshState.club?.let { own -> if (selected?.id == own.id) selected = own }
-                // Directory reads are public and available to members too.
-                directory = repo.directory()
+                // The public catalogue is independent of the private account.
             } catch (e: CancellationException) { throw e } catch (e: Exception) { error = e }
+        }
+        LaunchedEffect(repo, enabled, tab, refresh) {
+            if (!enabled || repo == null || tab != 1) return@LaunchedEffect
+            try {
+                directory = repo.directory()
+                pages?.directory?.replace(directory)
+                directoryReady = true
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                pages?.directory?.replace(null)
+                directory = ClubPage(emptyList(), null)
+                directoryReady = false
+                error = e
+            }
         }
         LaunchedEffect(repo, enabled, initialClubId, refresh) {
             val target = initialClubId?.takeUnless { it == handledInitialClubId } ?: return@LaunchedEffect
@@ -118,7 +133,7 @@ fun SharedClubRoute(
                     error?.let { Text(clubError(it), color = MaterialTheme.colorScheme.error); TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.clubs_retry)) } }
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     val current = state
-                    if (current == null) { Text(stringResource(R.string.clubs_loading)) }
+                    if (current == null) { com.kungsbackacarcommunity.app.PagePlaceholder() }
                     else {
                         if (current.legacyConflict) Text(stringResource(R.string.clubs_conflict), color = MaterialTheme.colorScheme.error)
                         clubInstant(current.joinAllowedAt)?.takeIf { it > now }?.let {
@@ -149,7 +164,8 @@ fun SharedClubRoute(
                         } else if (club == null) {
                             Text(stringResource(R.string.clubs_directory), style = MaterialTheme.typography.titleLarge)
                             val otherClubs = directory.items.filter { it.id != current.club?.id }
-                            if (otherClubs.isEmpty() && directory.nextCursor == null) Text(stringResource(R.string.clubs_empty))
+                            if (!directoryReady && error == null) com.kungsbackacarcommunity.app.PagePlaceholder()
+                            if (directoryReady && otherClubs.isEmpty() && directory.nextCursor == null) Text(stringResource(R.string.clubs_empty))
                             otherClubs.forEach { item -> ClubCard(item, onOpen = { selected = item }) }
                             if (directory.nextCursor != null) TextButton(enabled = !busy, onClick = {
                                 busy = true; scope.launch {

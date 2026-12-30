@@ -43,3 +43,54 @@ protocol FriendPointsRepository: AnyObject, Sendable {
     /// block the friends list itself.
     func balances(for uids: [String]) async -> [String: Int64]
 }
+
+// The shell creates a new actor per authenticated session. Coalesce list work
+// across inbox, profile, convoy and friends. A mutation fences late responses.
+actor SessionFriends: FriendsRepository {
+    private let source: any FriendsRepository
+    private var pending: Task<FriendsResult, Never>?
+    private var last: (ContinuousClock.Instant, FriendsResult)?
+    private var generation = 0
+
+    init(_ source: any FriendsRepository) { self.source = source }
+
+    func invalidate() {
+        generation += 1
+        pending?.cancel()
+        pending = nil
+        last = nil
+    }
+
+    func list() async -> FriendsResult {
+        if let last, last.0.duration(to: .now) < .seconds(15) { return last.1 }
+        let request = generation
+        let task = pending ?? Task { [source] in await source.list() }
+        pending = task
+        let result = await task.value
+        guard generation == request else { return .failed(.generic) }
+        pending = nil
+        if case .loaded = result { last = (.now, result) }
+        return result
+    }
+
+    func sendRequest(nickname: String) async -> SendRequestResult {
+        invalidate(); defer { invalidate() }
+        return await source.sendRequest(nickname: nickname)
+    }
+    func sendRequest(toUid: String) async -> SendRequestResult {
+        invalidate(); defer { invalidate() }
+        return await source.sendRequest(toUid: toUid)
+    }
+    func respond(requestId: String, accept: Bool) async -> RespondResult {
+        invalidate(); defer { invalidate() }
+        return await source.respond(requestId: requestId, accept: accept)
+    }
+    func cancelRequest(toUid: String) async -> CancelResult {
+        invalidate(); defer { invalidate() }
+        return await source.cancelRequest(toUid: toUid)
+    }
+    func remove(friendUid: String) async -> RemoveResult {
+        invalidate(); defer { invalidate() }
+        return await source.remove(friendUid: friendUid)
+    }
+}

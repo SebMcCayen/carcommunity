@@ -10,6 +10,8 @@ final class MemberProfileCoordinator {
     private let friends: FriendsRepository?
     private let blocking: BlockingRepository?
 
+    private(set) var header: MemberProfile?
+    private var generation = 0
     private(set) var state: MemberProfileState = .loading
     private(set) var relationship: MemberRelationship = .unknown
     private(set) var action: MemberProfileAction?
@@ -40,6 +42,9 @@ final class MemberProfileCoordinator {
             if repository == nil || targetUid.isEmpty { state = .unavailable }
             return
         }
+        generation += 1
+        let request = generation
+        header = nil
         state = .loading
         // A refresh must not keep action affordances derived from an older
         // friend graph. If the new list fails, unknown is the only honest
@@ -52,21 +57,31 @@ final class MemberProfileCoordinator {
             return
         }
 
-        async let profileResult = repository.load(targetUid: targetUid)
+        guard request == generation, !Task.isCancelled else { return }
         async let friendResult = friends?.list()
-        let (profile, graph) = await (profileResult, friendResult)
-        if case .loaded(let data) = graph {
-            relationship = MemberRelationship.resolve(data, targetUid: targetUid)
+        let result = await repository.loadProgressively(targetUid: targetUid) { [weak self] profile in
+            guard let self, self.generation == request, !Task.isCancelled else { return }
+            self.header = profile
         }
-        switch profile {
+        guard request == generation, !Task.isCancelled else { return }
+        header = nil
+        switch result {
         case .loaded(let content):
             state = .loaded(content)
-            if let path = content.profile.avatarPath {
-                avatarURL = await repository.imageDownloadURL(for: path)
+            async let image = Self.avatar(repository, content.profile.avatarPath)
+            if case .loaded(let data) = await friendResult, request == generation, !Task.isCancelled {
+                relationship = MemberRelationship.resolve(data, targetUid: targetUid)
             }
+            let url = await image
+            if request == generation && !Task.isCancelled { avatarURL = url }
         case .notFound: state = .unavailable
         case .failed: state = .failed
         }
+    }
+
+    private nonisolated static func avatar(_ repository: MemberProfileRepository, _ path: String?) async -> URL? {
+        guard let path else { return nil }
+        return await repository.imageDownloadURL(for: path)
     }
 
     func addFriend() async {
@@ -115,6 +130,9 @@ final class MemberProfileCoordinator {
         moderationFailed = false
         do {
             try await blocking.block(targetUserId: targetUid)
+            generation += 1
+            header = nil
+            await (friends as? SessionFriends)?.invalidate()
             state = .blocked
             relationship = .unknown
         } catch is CancellationError {

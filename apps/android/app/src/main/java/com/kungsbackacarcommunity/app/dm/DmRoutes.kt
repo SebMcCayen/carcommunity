@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.kungsbackacarcommunity.app.immediate
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -71,7 +72,7 @@ fun ConversationListRoute(
     var retryKey by remember(uid) { mutableStateOf(0) }
     val state by
         remember(repository, uid, retryKey) { repository.observeConversations(uid) }
-            .collectAsState(initial = DmConversationsState.Loading)
+            .immediate(initial = DmConversationsState.Loading)
 
     // Report a GENUINE load failure (never the empty state) to the admin Audit
     // Log + deduped GitHub-issue pipeline. Keyed so it fires ONCE per entry into

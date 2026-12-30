@@ -109,6 +109,7 @@ struct StartDrivingSheet: View {
         .kccDismissibleSheet()
         .presentationBackground(.regularMaterial)
         .task { garage.start() }
+        .onDisappear { garage.pause() }
         .task(id: needsRanking) {
             guard needsRanking, rankedVehicleIds == nil else { return }
             let ids = await garage.rankedDrivingVehicleIds()
@@ -147,7 +148,7 @@ struct StartDrivingSheet: View {
 
             switch garage.state {
             case .loading:
-                ProgressView()
+                PagePlaceholder()
                     .frame(maxWidth: .infinity, minHeight: 72)
             case .failed:
                 VStack(alignment: .leading, spacing: KccSpacing.s2) {

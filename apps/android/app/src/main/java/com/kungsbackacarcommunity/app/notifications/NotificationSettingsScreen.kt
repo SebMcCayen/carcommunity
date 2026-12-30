@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import com.kungsbackacarcommunity.app.design.KccButton as Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.kungsbackacarcommunity.app.design.KccOutlinedButton as OutlinedButton
@@ -92,7 +91,7 @@ fun NotificationSettingsScreen(
             )
         }
         if (state == NotificationSettingsState.Loading) {
-            CircularProgressIndicator()
+            com.kungsbackacarcommunity.app.PagePlaceholder()
         }
         if (
             saveStatus == NotificationSettingsSaveStatus.Saved ||

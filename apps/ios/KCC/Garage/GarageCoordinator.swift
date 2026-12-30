@@ -251,14 +251,23 @@ final class GarageCoordinator {
         }
     }
 
-    private func subscribeToVehiclesIfNeeded() {
-        guard vehicleSubscription == nil, repository != nil, uid != nil else { return }
-        subscribeToVehicles()
+    // Keep the owner's last list while detached. Never carry tier proof over.
+    func pause() {
+        vehicleSubscription?.cancel()
+        vehicleSubscription = nil
+        tierSubscription?.cancel()
+        tierSubscription = nil
+        storedSubscription = nil
     }
 
-    private func subscribeToVehicles() {
+    private func subscribeToVehiclesIfNeeded() {
+        guard vehicleSubscription == nil, repository != nil, uid != nil else { return }
+        subscribeToVehicles(resuming: true)
+    }
+
+    private func subscribeToVehicles(resuming: Bool = false) {
         vehicleSubscription?.cancel()
-        state = .loading
+        if !resuming { state = .loading }
         // Retry FAILED photo resolutions on the explicit re-subscribe (the
         // retry affordance); successful URLs stay cached, and paths still IN
         // FLIGHT stay attempted so a quick reload never starts a duplicate

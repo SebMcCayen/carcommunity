@@ -10,6 +10,7 @@
  * the marker disappears for everyone on the next nearby fetch.
  */
 
+import { wakeMap } from './wake';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { onCall } from '../access/callable';
 import { logger } from 'firebase-functions';
@@ -62,6 +63,7 @@ export const remove = onCall(CALLABLE_OPTS, async (request): Promise<RemoveRespo
     if (!ownsIt && !isAdmin) {
       throw new HttpsError('permission-denied', 'You can only remove your own report.');
     }
+    wakeMap(tx);
     tx.delete(ref);
     return true;
   });

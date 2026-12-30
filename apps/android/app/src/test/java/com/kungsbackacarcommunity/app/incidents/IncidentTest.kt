@@ -192,6 +192,26 @@ class IncidentReportControllerTest {
     private val here = LatLng(longitude = 12.0757, latitude = 57.4874)
 
     @Test
+    fun `report publishes before a slow follow-up and rejects an older refresh`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val fake = object : IncidentRepository by FakeIncidentRepository() {
+            override suspend fun listNearby(center: LatLng, radiusMeters: Double): List<Incident> {
+                gate.await()
+                return emptyList()
+            }
+        }
+        val controller = IncidentReportController(fake) { here }
+        launch { controller.refresh(here) }
+        runCurrent()
+        launch { controller.report(IncidentType.ACCIDENT) }
+        runCurrent()
+        assertEquals(IncidentType.ACCIDENT, controller.nearbyIncidents.value.single().type)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(1, controller.nearbyIncidents.value.size)
+    }
+
+    @Test
     fun `report sends at the current location and refreshes the nearby list`() = runTest {
         val fake =
             FakeIncidentRepository(

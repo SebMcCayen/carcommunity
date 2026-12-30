@@ -62,7 +62,7 @@ struct PartnersScreen: View {
                 path = [PartnerDestination(companyId: initialCompanyId, focusedOfferId: nil, sponsored: sponsoredEntry)]
             }
         }
-        .onDisappear { coordinator.stop() }
+        .onDisappear { coordinator.pause() }
     }
 
     @ViewBuilder private var directoryContent: some View {
@@ -72,7 +72,7 @@ struct PartnersScreen: View {
         case .loading:
             HStack {
                 Spacer()
-                ProgressView("partners.loading")
+                PagePlaceholder()
                 Spacer()
             }
         case .empty:
@@ -111,7 +111,7 @@ struct PartnersScreen: View {
         } else if coordinator.savedState == .loading {
             HStack {
                 Spacer()
-                ProgressView("partners.loading")
+                PagePlaceholder()
                 Spacer()
             }
         } else if coordinator.savedOffers.isEmpty {
@@ -162,7 +162,7 @@ struct PartnersScreen: View {
         if coordinator.isLoadingMoreCompanies {
             HStack {
                 Spacer()
-                ProgressView("partners.loading")
+                PagePlaceholder()
                 Spacer()
             }
         } else {
@@ -192,9 +192,9 @@ private struct PartnerDestinationScreen: View {
             } else {
                 switch coordinator.companyLookupState {
                 case .idle:
-                    ProgressView("partners.loading")
+                    PagePlaceholder()
                 case .loading(let id) where id == destination.companyId:
-                    ProgressView("partners.loading")
+                    PagePlaceholder()
                 case .failed(let id) where id == destination.companyId:
                     ScrollView {
                         SettingsStateCard(title: "partners.detailTitle", message: "partners.error", symbol: "building.2",
@@ -253,7 +253,7 @@ private struct PartnerDetailScreen: View {
                     }
                 } else {
                     switch coordinator.companyOffersState {
-                    case .loading: ProgressView("partners.loading")
+                    case .loading: PagePlaceholder()
                     case .failed: EmptyView()
                     case .loaded:
                         if coordinator.companyOffersAreExhaustive { Text("partnerOffers.noOffers").foregroundStyle(KccTheme.secondary) }
@@ -371,7 +371,7 @@ struct PartnerOfferCard: View {
     @ViewBuilder private var detailContent: some View {
         switch coordinator.detailState {
         case .idle, .loading:
-            ProgressView("partners.loading")
+            PagePlaceholder()
         case .missing:
             Text("partnerOffers.detailUnavailable").foregroundStyle(.secondary)
         case .failed:

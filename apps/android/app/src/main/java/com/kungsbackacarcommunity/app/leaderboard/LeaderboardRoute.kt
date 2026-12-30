@@ -1,6 +1,7 @@
 package com.kungsbackacarcommunity.app.leaderboard
 
 import androidx.compose.runtime.Composable
+import com.kungsbackacarcommunity.app.pageState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +32,8 @@ fun LeaderboardRoute(
     repository: LeaderboardRepository?,
     uid: String?,
 ) {
-    var scope by rememberSaveable { mutableStateOf(LeaderboardBoard.DEFAULT_SCOPE) }
+    val pages = com.kungsbackacarcommunity.app.LocalPages.current
+    var scope by rememberSaveable { mutableStateOf(pages?.boardScope ?: LeaderboardBoard.DEFAULT_SCOPE) }
 
     val state by
         remember(repository, uid, scope) {
@@ -41,11 +43,11 @@ fun LeaderboardRoute(
                 flowOf(LeaderboardUiState.Loading)
             }
         }
-            .collectAsState(initial = LeaderboardUiState.Loading)
+            .pageState(pages?.boards?.getOrPut(scope) { com.kungsbackacarcommunity.app.Preview() }, LeaderboardUiState.Loading) { it is LeaderboardUiState.Loaded }
 
     LeaderboardScreen(
         scope = scope,
-        onScopeChange = { scope = it },
+        onScopeChange = { scope = it; pages?.boardScope = it },
         state = state,
     )
 }

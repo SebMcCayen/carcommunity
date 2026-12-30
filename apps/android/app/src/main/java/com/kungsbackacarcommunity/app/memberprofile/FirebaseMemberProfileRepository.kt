@@ -1,6 +1,8 @@
 package com.kungsbackacarcommunity.app.memberprofile
 
 import android.content.Context
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -56,7 +58,9 @@ class FirebaseMemberProfileRepository private constructor(
         awaitClose { listener.remove() }
     }
 
-    override suspend fun loadMemberProfile(targetUid: String): MemberProfileResult {
+    override suspend fun loadMemberProfile(targetUid: String) = loadProgressively(targetUid) {}
+
+    override suspend fun loadProgressively(targetUid: String, onHeader: (MemberProfile) -> Unit): MemberProfileResult {
         if (targetUid.isBlank()) return MemberProfileResult.NotFound
 
         val profileSnapshot =
@@ -64,66 +68,71 @@ class FirebaseMemberProfileRepository private constructor(
                 .getOrElse { return MemberProfileResult.Error }
         val profile = profileSnapshot.toMemberProfile() ?: return MemberProfileResult.NotFound
 
-        val vehicles =
-            runCatchingCancellable {
-                firestore
-                    .collection(VEHICLES)
-                    .whereEqualTo("userId", targetUid)
-                    .get()
-                    .await()
-                    .toVehicles()
+        onHeader(profile)
+        return coroutineScope {
+            val vehicles = async {
+                runCatchingCancellable {
+                    firestore
+                        .collection(VEHICLES)
+                        .whereEqualTo("userId", targetUid)
+                        .get()
+                        .await()
+                        .toVehicles()
+                }
+                    // A garage read failure degrades to an empty list rather than
+                    // failing the whole profile — name/avatar/bio still render.
+                    .getOrDefault(emptyList())
             }
-                // A garage read failure degrades to an empty list rather than
-                // failing the whole profile — name/avatar/bio still render.
-                .getOrDefault(emptyList())
 
-        // Badges are publicly readable, so this is expected to SUCCEED. The two
-        // failure shapes are still told apart: a PERMISSION_DENIED (an older
-        // deployed ruleset, or visibility narrowed again later) is definitive
-        // and collapses to the "not available" note, while any OTHER failure
-        // (offline, timeout, misconfig) is transient and maps to Unknown. The
-        // rest of the profile still renders in both cases.
-        val badges: MemberBadges =
-            runCatchingCancellable {
-                firestore
-                    .collection(USERS)
-                    .document(targetUid)
-                    .collection(BADGES)
-                    .get()
-                    .await()
-                    .toBadges()
+            // Badges are publicly readable, so this is expected to SUCCEED. The two
+            // failure shapes are still told apart: a PERMISSION_DENIED (an older
+            // deployed ruleset, or visibility narrowed again later) is definitive
+            // and collapses to the "not available" note, while any OTHER failure
+            // (offline, timeout, misconfig) is transient and maps to Unknown. The
+            // rest of the profile still renders in both cases.
+            val badges = async {
+                runCatchingCancellable {
+                    firestore
+                        .collection(USERS)
+                        .document(targetUid)
+                        .collection(BADGES)
+                        .get()
+                        .await()
+                        .toBadges()
+                }
+                    .fold(
+                        onSuccess = { MemberBadges.Available(it) },
+                        onFailure = { error ->
+                            if ((error as? FirebaseFirestoreException)?.code ==
+                                FirebaseFirestoreException.Code.PERMISSION_DENIED
+                            ) {
+                                MemberBadges.Unavailable
+                            } else {
+                                MemberBadges.Unknown
+                            }
+                        },
+                    )
+
             }
-                .fold(
-                    onSuccess = { MemberBadges.Available(it) },
-                    onFailure = { error ->
-                        if ((error as? FirebaseFirestoreException)?.code ==
-                            FirebaseFirestoreException.Code.PERMISSION_DENIED
-                        ) {
-                            MemberBadges.Unavailable
-                        } else {
-                            MemberBadges.Unknown
-                        }
-                    },
-                )
-
-        // Public Kronpoäng balance from pointsLedger/{targetUid}.balance (the
-        // DOCUMENT is authenticated-readable; the entries subcollection behind it
-        // stays owner-only, so it is deliberately NOT read here). Best-effort:
-        // any failure — an older ruleset that has not been deployed yet, offline,
-        // or simply no wallet — degrades to null, which the profile renders as
-        // "0 p" rather than failing the whole page.
-        val pointsBalance: Long? =
-            runCatchingCancellable {
-                firestore
-                    .collection(POINTS_LEDGER)
-                    .document(targetUid)
-                    .get()
-                    .await()
-                    .let { snapshot -> (snapshot.get("balance") as? Number)?.toLong() }
+            // Public Kronpoäng balance from pointsLedger/{targetUid}.balance (the
+            // DOCUMENT is authenticated-readable; the entries subcollection behind it
+            // stays owner-only, so it is deliberately NOT read here). Best-effort:
+            // any failure — an older ruleset that has not been deployed yet, offline,
+            // or simply no wallet — degrades to null, which the profile renders as
+            // "0 p" rather than failing the whole page.
+            val pointsBalance = async {
+                runCatchingCancellable {
+                    firestore
+                        .collection(POINTS_LEDGER)
+                        .document(targetUid)
+                        .get()
+                        .await()
+                        .let { snapshot -> (snapshot.get("balance") as? Number)?.toLong() }
+                }
+                    .getOrNull()
             }
-                .getOrNull()
-
-        return MemberProfileResult.Loaded(profile, vehicles, badges, pointsBalance)
+            MemberProfileResult.Loaded(profile, vehicles.await(), badges.await(), pointsBalance.await())
+        }
     }
 
     companion object {

@@ -19,7 +19,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,7 +83,7 @@ fun ConvoyListScreen(
     Box(modifier = modifier.fillMaxSize().padding(KccSpacing.s4)) {
         when (state) {
             ConvoyListState.Loading ->
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                com.kungsbackacarcommunity.app.PagePlaceholder()
 
             ConvoyListState.Error ->
                 Column(

@@ -101,6 +101,7 @@ fun EventDetailScreen(
     // True until the first Firestore snapshot arrives, so a null event reads
     // as "loading" rather than "error" on the very first composition.
     isLoading: Boolean = false,
+    preview: EventSummary? = null,
     // Re-invokes the detail load from the error state; null hides the retry.
     onRetry: (() -> Unit)? = null,
     onOpenChat: (() -> Unit)? = null,
@@ -193,11 +194,16 @@ fun EventDetailScreen(
     // confirmation targeting the previous event.
     var showRemoveDialog by rememberSaveable(event?.id) { mutableStateOf(false) }
     AeroPage(
-        title = event?.title ?: stringResource(R.string.events_title),
+        title = event?.title ?: preview?.title ?: stringResource(R.string.events_title),
         modifier = modifier,
         ownerShortcutEnabled = false,
     ) {
             if (event == null) {
+                if (isLoading) {
+                    preview?.summary?.let { Text(it) }
+                    com.kungsbackacarcommunity.app.PagePlaceholder()
+                    return@AeroPage
+                }
                 Text(
                     text =
                         stringResource(

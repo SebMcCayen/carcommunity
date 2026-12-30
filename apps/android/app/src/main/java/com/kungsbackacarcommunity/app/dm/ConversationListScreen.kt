@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Surface
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -97,7 +96,7 @@ fun ConversationListScreen(
 
             when (state) {
                 DmConversationsState.Loading ->
-                    item(key = "loading") { CircularProgressIndicator() }
+                    item(key = "loading") { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 is DmConversationsState.Error ->
                     item(key = "error") {

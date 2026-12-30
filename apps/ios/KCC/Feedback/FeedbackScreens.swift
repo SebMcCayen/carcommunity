@@ -159,7 +159,7 @@ struct OpenTicketsScreen: View {
                 Text("openTickets.intro").font(.subheadline).foregroundStyle(KccTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true).kccContentCard()
                 switch coordinator.listState {
-                case .loading: ProgressView("openTickets.loading")
+                case .loading: PagePlaceholder()
                 case .failed: SettingsStateCard(title: "openTickets.title", message: "openTickets.error", symbol: "exclamationmark.circle")
                 case .unavailable: SettingsStateCard(title: "openTickets.title", message: "shell.unavailable", symbol: "wifi.slash")
                 case .loaded(let tickets):

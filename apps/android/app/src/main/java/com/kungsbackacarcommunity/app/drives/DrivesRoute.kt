@@ -70,7 +70,10 @@ fun DrivesRoute(
         FirebaseFeedbackRepository.createIfAvailable(context)?.let { FeedbackCoordinator(it) }
     }
     var reportingRideId by rememberSaveable(uid) { mutableStateOf<String?>(null) }
-    val historyCoordinator = remember(historyRepository) { DriveHistoryCoordinator(historyRepository) }
+    val pages = com.kungsbackacarcommunity.app.LocalPages.current
+    val historyCoordinator = remember(historyRepository, pages, uid, subscriptionTier) {
+        DriveHistoryCoordinator(historyRepository, preview = pages?.history)
+    }
     val statsCoordinator = remember(historyRepository) { DriveStatsCoordinator(historyRepository) }
     val state by historyCoordinator.state.collectAsState()
 
@@ -78,7 +81,7 @@ fun DrivesRoute(
     var reloadKey by rememberSaveable { mutableStateOf(0) }
     // First load + retry + tier-change invalidation all route through reload():
     // a downgrade drops now-hidden drives, an upgrade reveals more.
-    LaunchedEffect(subscriptionTier, reloadKey) {
+    LaunchedEffect(historyCoordinator, subscriptionTier, reloadKey) {
         historyCoordinator.reload()
     }
 
@@ -128,12 +131,13 @@ fun DrivesRoute(
 
     // Scroll position of the History list, hoisted here so it OUTLIVES the drill-in
     // levels (detail/stats swap DrivesListScreen out of the composition — see #996).
-    val historyListState = rememberLazyListState()
+    val historyListState = pages?.historyScroll ?: rememberLazyListState()
 
     val loaded = state as? DriveHistoryListState.Loaded
 
     LaunchedEffect(deleteStatus) {
         if (deleteStatus == DriveDeleteStatus.Deleted) {
+            pages?.history?.replace(null)
             selectedRideId = null
             coordinator.reset()
             // Reload the history: deleting a visible drive can promote a

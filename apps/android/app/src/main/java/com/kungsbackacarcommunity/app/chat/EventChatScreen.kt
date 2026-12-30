@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -286,7 +285,7 @@ fun EventChatScreen(
             when (if (localRows.isNotEmpty()) ChatMessagesState.Loaded(displayMessages) else state) {
                 ChatMessagesState.Loading ->
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        com.kungsbackacarcommunity.app.PagePlaceholder()
                     }
 
                 ChatMessagesState.Error ->

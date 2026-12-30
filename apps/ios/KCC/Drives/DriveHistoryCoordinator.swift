@@ -53,11 +53,32 @@ final class DriveHistoryCoordinator {
 
     var visibleDrives: [SavedDrive] { DriveFilters.apply(drives, criteria: filters) }
 
+    private var lastPageAt: ContinuousClock.Instant?
+
+    func pause() {
+        generation += 1
+        clearRoute()
+        statsState = .idle
+        loadingMore = false
+        hasMore = false
+        nextCursorRideId = nil
+        // Never replay paid history, route points or download URLs across opens.
+        if tier != .community || state != .loaded {
+            drives.removeAll()
+            lastPageAt = nil
+            if repository != nil { state = .loading }
+        }
+        imageURLs = [:]
+        attemptedImages = []
+    }
+
     func load() async {
         guard let repository else { return }
         generation += 1
         let request = generation
-        state = .loading
+        if tier != .community || lastPageAt.map({ $0.duration(to: .now) < .seconds(30) }) != true {
+            state = .loading
+        }
         nextCursorRideId = nil
         do {
             let page = try await repository.listHistory(cursorRideId: nil, pageSize: Self.pageSize)
@@ -92,6 +113,8 @@ final class DriveHistoryCoordinator {
         defer { deletingRideId = nil }
         do {
             try await repository.deleteDrive(rideId: drive.id)
+            lastPageAt = nil
+            drives.removeAll { $0.id == drive.id }
             await load()
             await loadStats()
         } catch {
@@ -148,6 +171,7 @@ final class DriveHistoryCoordinator {
         nextCursorRideId = page.nextCursorRideId
         hasMore = page.hasMore
         if replacing {
+            lastPageAt = .now
             drives = page.drives
         } else {
             var seen = Set(drives.map(\.id))

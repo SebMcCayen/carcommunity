@@ -279,7 +279,7 @@ struct ChannelChatScreen: View {
     // MARK: - Placeholder states
 
     private var loadingState: some View {
-        ProgressView()
+        PagePlaceholder()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

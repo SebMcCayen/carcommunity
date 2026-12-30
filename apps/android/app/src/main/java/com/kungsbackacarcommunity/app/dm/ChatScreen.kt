@@ -236,7 +236,7 @@ fun ChatScreen(
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (threadLoading && messages.isEmpty()) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                com.kungsbackacarcommunity.app.PagePlaceholder()
             } else if (messages.isEmpty()) {
                 Text(
                     text = stringResource(R.string.dm_emptyThread),

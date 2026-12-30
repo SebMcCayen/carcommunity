@@ -209,7 +209,7 @@ fun ConvoyListScreen(
             }
 
             when (status) {
-                ConvoyListStatus.Loading -> item(key = "loading") { CircularProgressIndicator() }
+                ConvoyListStatus.Loading -> item(key = "loading") { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 is ConvoyListStatus.Error ->
                     item(key = "load-error") {
@@ -505,7 +505,7 @@ fun CreateConvoyScreen(
             }
 
             when (friendsStatus) {
-                FriendsStatus.Loading -> item(key = "friends-loading") { CircularProgressIndicator() }
+                FriendsStatus.Loading -> item(key = "friends-loading") { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 is FriendsStatus.Error ->
                     item(key = "friends-error") {
@@ -637,7 +637,7 @@ fun ConvoyInvitePickerScreen(
             }
 
             when (friendsStatus) {
-                FriendsStatus.Loading -> item(key = "friends-loading") { CircularProgressIndicator() }
+                FriendsStatus.Loading -> item(key = "friends-loading") { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 is FriendsStatus.Error ->
                     item(key = "friends-error") {

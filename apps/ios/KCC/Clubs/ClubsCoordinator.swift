@@ -72,11 +72,11 @@ final class ClubsCoordinator {
             // cached membership is never treated as authorization.
             let state = try await repository.state()
             guard enabled, generation == self.generation, !Task.isCancelled else { return }
+            if self.state?.club?.id != state.club?.id || self.state?.role != state.role { clearSentInvitations() }
+            self.state = state
             let page = try await repository.directory(after: cursor)
             try Task.checkCancellation()
             guard enabled, generation == self.generation else { return }
-            if self.state?.club?.id != state.club?.id || self.state?.role != state.role { clearSentInvitations() }
-            self.state = state
             var seen = Set<String>()
             clubs = ((append ? clubs : []) + page.clubs).filter { seen.insert($0.id).inserted }
             nextCursor = page.nextCursor == cursor ? nil : page.nextCursor

@@ -15,7 +15,7 @@ struct GroupDriveScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }.kccContentCard()
                 if coordinator.isLoading {
-                    ProgressView("groupDrive.loading").frame(maxWidth: .infinity)
+                    PagePlaceholder().frame(maxWidth: .infinity)
                 } else if !coordinator.canJoin && !coordinator.isParticipating {
                     SettingsStateCard(title: "groupDrive.memberRequired", message: "groupDrive.rsvpRequired", symbol: "person.2")
                 } else {

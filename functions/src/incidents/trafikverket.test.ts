@@ -20,6 +20,7 @@ vi.mock('../firebase', () => ({
 }));
 
 import {
+  changesSince,
   FETCH_TIMEOUT_MS,
   httpFetcher,
   isTransientFetchError,
@@ -52,7 +53,9 @@ describe('httpFetcher (Trafikverket live fetcher)', () => {
     const body =
       '<html><head><title>503 Service Unavailable</title></head>' +
       '<body>The Trafikverket API is temporarily down for maintenance.</body></html>';
-    stubFetch(async () => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } }));
+    stubFetch(
+      async () => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } }),
+    );
 
     const err = await captureError('secret-key');
     expect(err.message).toMatch(/Trafikverket API returned non-JSON body:/);
@@ -66,7 +69,9 @@ describe('httpFetcher (Trafikverket live fetcher)', () => {
 
   it('caps the non-JSON snippet at 200 characters', async () => {
     const body = 'x'.repeat(500);
-    stubFetch(async () => new Response(body, { status: 200, headers: { 'content-type': 'text/plain' } }));
+    stubFetch(
+      async () => new Response(body, { status: 200, headers: { 'content-type': 'text/plain' } }),
+    );
 
     const err = await captureError('secret-key');
     expect(err).toBeInstanceOf(Error);
@@ -76,7 +81,10 @@ describe('httpFetcher (Trafikverket live fetcher)', () => {
 
   it('never echoes the auth key in the non-JSON error (no request-body leak)', async () => {
     const authKey = 'super-secret-auth-key-12345';
-    stubFetch(async () => new Response('not json at all', { status: 200, headers: { 'content-type': 'text/plain' } }));
+    stubFetch(
+      async () =>
+        new Response('not json at all', { status: 200, headers: { 'content-type': 'text/plain' } }),
+    );
 
     const err = await captureError(authKey);
     expect(err.message).not.toContain(authKey);
@@ -87,7 +95,9 @@ describe('httpFetcher (Trafikverket live fetcher)', () => {
     // that was never logged and made #678 hard to diagnose. The thrown error
     // must carry a snippet of it so the next occurrence is self-diagnosing.
     const body = "Invalid field reference 'Deviation.PublicationTime' in INCLUDE";
-    stubFetch(async () => new Response(body, { status: 400, headers: { 'content-type': 'text/plain' } }));
+    stubFetch(
+      async () => new Response(body, { status: 400, headers: { 'content-type': 'text/plain' } }),
+    );
 
     const err = await captureError('secret-key');
     expect(err.message).toContain('Trafikverket API responded 400');
@@ -96,7 +106,10 @@ describe('httpFetcher (Trafikverket live fetcher)', () => {
 
   it('caps the non-OK body snippet at 200 characters and never echoes the auth key', async () => {
     const authKey = 'super-secret-auth-key-98765';
-    stubFetch(async () => new Response('y'.repeat(500), { status: 500, headers: { 'content-type': 'text/plain' } }));
+    stubFetch(
+      async () =>
+        new Response('y'.repeat(500), { status: 500, headers: { 'content-type': 'text/plain' } }),
+    );
 
     const err = await captureError(authKey);
     const snippet = err.message.replace('Trafikverket API responded 500: ', '');
@@ -108,7 +121,9 @@ describe('httpFetcher (Trafikverket live fetcher)', () => {
 
   it('parses and returns a valid JSON body', async () => {
     const payload = { RESPONSE: { RESULT: [{ Situation: [] }] } };
-    stubFetch(async () => new Response(JSON.stringify(payload), { status: 200, headers: okHeaders }));
+    stubFetch(
+      async () => new Response(JSON.stringify(payload), { status: 200, headers: okHeaders }),
+    );
 
     await expect(httpFetcher('secret-key')).resolves.toEqual(payload);
   });
@@ -126,12 +141,10 @@ describe('httpFetcher (Trafikverket live fetcher)', () => {
     // spy assertion fail (and the fetch never receives a signal to abort).
     const requestedTimeouts: number[] = [];
     const realTimeout = AbortSignal.timeout.bind(AbortSignal);
-    const timeoutSpy = vi
-      .spyOn(AbortSignal, 'timeout')
-      .mockImplementation((ms: number) => {
-        requestedTimeouts.push(ms);
-        return realTimeout(5); // fast real signal, same TimeoutError semantics
-      });
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      requestedTimeouts.push(ms);
+      return realTimeout(5); // fast real signal, same TimeoutError semantics
+    });
 
     // The stub honors the exact signal httpFetcher passes it: it rejects with
     // that signal's own abort reason when it fires — i.e. the internal signal,
@@ -165,8 +178,12 @@ describe('isTransientFetchError (fetch-failure classification)', () => {
   });
 
   it('classifies a network failure by direct code', () => {
-    expect(isTransientFetchError(Object.assign(new Error('reset'), { code: 'ECONNRESET' }))).toBe(true);
-    expect(isTransientFetchError(Object.assign(new Error('dns'), { code: 'EAI_AGAIN' }))).toBe(true);
+    expect(isTransientFetchError(Object.assign(new Error('reset'), { code: 'ECONNRESET' }))).toBe(
+      true,
+    );
+    expect(isTransientFetchError(Object.assign(new Error('dns'), { code: 'EAI_AGAIN' }))).toBe(
+      true,
+    );
   });
 
   it('classifies an undici socket failure nested on cause.code', () => {
@@ -181,7 +198,9 @@ describe('isTransientFetchError (fetch-failure classification)', () => {
   });
 
   it('does NOT classify a bad-data / programmer error as transient', () => {
-    expect(isTransientFetchError(new Error('Trafikverket API responded 400: bad field'))).toBe(false);
+    expect(isTransientFetchError(new Error('Trafikverket API responded 400: bad field'))).toBe(
+      false,
+    );
     expect(isTransientFetchError(new SyntaxError('Unexpected token in JSON'))).toBe(false);
     expect(isTransientFetchError('nope')).toBe(false);
     expect(isTransientFetchError(null)).toBe(false);
@@ -223,5 +242,17 @@ describe('runTrafikverketSync — transient upstream fetch handling (issue #1002
     await expect(
       runTrafikverketSync(new Date(), 'secret-key', vi.fn().mockRejectedValue(boom)),
     ).rejects.toThrow('unexpected programmer error');
+  });
+});
+
+describe('Trafikverket change feed', () => {
+  it('overlaps consecutive windows and keeps two full reconciliations per hour', async () => {
+    expect(changesSince(new Date('2026-04-04T11:00:20Z'))).toBeUndefined();
+    expect(changesSince(new Date('2026-04-04T11:30:25Z'))).toBeUndefined();
+    const since = changesSince(new Date('2026-04-04T11:31:00Z'));
+    const fetcher = vi.fn(async () => ({ RESPONSE: { RESULT: [{ Situation: [] }] } }));
+    const result = await runTrafikverketSync(new Date(), 'test', fetcher, since);
+    expect(fetcher).toHaveBeenCalledWith('test', new Date('2026-04-04T11:28:00Z'));
+    expect(result).toMatchObject({ reconciliationSkipped: 'changes-only', missingDeleted: 0 });
   });
 });

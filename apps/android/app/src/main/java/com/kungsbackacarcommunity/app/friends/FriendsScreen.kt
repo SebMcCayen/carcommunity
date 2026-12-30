@@ -174,7 +174,7 @@ fun FriendsScreen(
             }
 
             when (val status = visibleStatus) {
-                FriendsStatus.Loading -> item(key = "loading") { CircularProgressIndicator() }
+                FriendsStatus.Loading -> item(key = "loading") { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 // A load failure (including the member gate) is surfaced as a
                 // friendly, neutral info notice — no red error styling and no

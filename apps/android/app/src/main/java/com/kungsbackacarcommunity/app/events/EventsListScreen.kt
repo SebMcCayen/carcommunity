@@ -142,12 +142,7 @@ fun EventsListScreen(
             }
 
             when (state) {
-                EventsListState.Loading ->
-                    Text(
-                        text = stringResource(R.string.events_loading),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                EventsListState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
 
                 is EventsListState.Error -> {
                     Text(

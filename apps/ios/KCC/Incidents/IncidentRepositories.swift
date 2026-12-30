@@ -1,6 +1,13 @@
 import Foundation
 
+@preconcurrency import FirebaseFirestore
+
+extension IncidentRepository {
+    func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+}
+
 protocol IncidentRepository: AnyObject, Sendable {
+    func changes() -> AsyncStream<Void>
     func report(type: IncidentType, at point: MapPoint, note: String?) async throws -> RoadIncident
     func listNearby(center: MapPoint, radiusMeters: Double) async throws -> [RoadIncident]
     func remove(incidentId: String) async throws
@@ -22,6 +29,20 @@ final class FirebaseIncidentRepository: IncidentRepository, @unchecked Sendable 
 
     static func createIfAvailable() -> FirebaseIncidentRepository? {
         KccFunctionsClient.createIfAvailable().map(FirebaseIncidentRepository.init(client:))
+    }
+
+    func changes() -> AsyncStream<Void> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let listener = Firestore.firestore().document("mapSignals/incidents")
+                .addSnapshotListener(includeMetadataChanges: true) { snapshot, error in
+                    if error != nil { continuation.finish(); return }
+                    guard let snapshot, !snapshot.metadata.isFromCache,
+                          !snapshot.metadata.hasPendingWrites,
+                          snapshot.get("changedAt") is Timestamp else { return }
+                    continuation.yield(())
+                }
+            continuation.onTermination = { _ in listener.remove() }
+        }
     }
 
     func report(type: IncidentType, at point: MapPoint, note: String?) async throws -> RoadIncident {

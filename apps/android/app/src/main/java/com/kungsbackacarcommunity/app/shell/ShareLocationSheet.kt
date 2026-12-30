@@ -107,7 +107,7 @@ fun ShareLocationSheet(
                         modifier = Modifier.fillMaxWidth().padding(vertical = KccSpacing.s4),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator()
+                        com.kungsbackacarcommunity.app.PagePlaceholder()
                     }
 
                 ShareLocationState.Error ->

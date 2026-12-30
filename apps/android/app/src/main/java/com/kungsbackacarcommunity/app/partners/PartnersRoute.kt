@@ -12,6 +12,7 @@ import com.kungsbackacarcommunity.app.design.KccOutlinedButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import com.kungsbackacarcommunity.app.pageState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +54,7 @@ fun PartnersRoute(
     initialFromBillboard: Boolean = false,
     onInitialCompanyConsumed: () -> Unit = {},
 ) {
+    val pages = com.kungsbackacarcommunity.app.LocalPages.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val portal = remember(context, uid) { FirebasePartnerPortalRepository.createIfAvailable(context) }
@@ -85,7 +87,7 @@ fun PartnersRoute(
 
     val companiesState by
         remember(repository, reloadKey) { repository.observeActiveCompanies() }
-            .collectAsState(initial = CompaniesState.Loading)
+            .pageState(pages?.companies, CompaniesState.Loading) { it is CompaniesState.Loaded }
     LaunchedEffect(reloadKey) {
         // collectAsState retains its last value while the replacement flow
         // subscribes. Seed the reset from that authoritative first-page

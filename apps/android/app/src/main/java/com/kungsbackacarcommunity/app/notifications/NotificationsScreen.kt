@@ -30,7 +30,6 @@ import androidx.compose.material3.AlertDialog
 import com.kungsbackacarcommunity.app.design.KccButton as Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.kungsbackacarcommunity.app.design.KccOutlinedButton as OutlinedButton
@@ -191,7 +190,7 @@ fun NotificationsScreen(
             }
 
             when (state) {
-                NotificationsState.Loading -> item { CircularProgressIndicator() }
+                NotificationsState.Loading -> item { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 is NotificationsState.Error ->
                     item {

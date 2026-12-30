@@ -40,6 +40,7 @@
  * take. The count is visible on the marker, which is where it is useful.
  */
 
+import { wakeMap } from './wake';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { onCall } from '../access/callable';
 import { logger } from 'firebase-functions';
@@ -300,6 +301,7 @@ export const confirm = onCall(CALLABLE_OPTS, async (request): Promise<ConfirmRes
     // could commit a count that disagrees with the flag written beside it. Safe
     // because this transaction READ the document — a concurrent write aborts it
     // and it retries with fresh values.
+    wakeMap(tx);
     tx.update(ref, {
       confirmationCount: nextConfirmationCount,
       clearedCount: nextClearedCount,

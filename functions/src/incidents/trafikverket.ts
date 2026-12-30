@@ -36,7 +36,8 @@ import {
   type TrafikverketReconciliationSkipReason,
   type TrafikverketResponse,
 } from './trafikverket-core';
-import { MAX_INSTANCES_SCHEDULED, CPU_SCHEDULED } from '../shared/instanceLimits';
+import { wakeMap } from './wake';
+import { CPU_SCHEDULED } from '../shared/instanceLimits';
 import { withServerErrorReporting } from '../errors/serverErrors';
 
 const TRAFIKVERKET_API_KEY = defineSecret('TRAFIKVERKET_API_KEY');
@@ -61,7 +62,10 @@ const MAX_EXISTING_IMPORTED_DOCS = TRAFIKVERKET_QUERY_LIMIT * 5;
 export const TRAFIKVERKET_DROP_GUARD_MIN_EXISTING = 100;
 export const TRAFIKVERKET_DROP_GUARD_MIN_RETAINED_RATIO = 0.5;
 
-export type SituationFetcher = (authenticationKey: string) => Promise<TrafikverketResponse>;
+export type SituationFetcher = (
+  authenticationKey: string,
+  changedSince?: Date,
+) => Promise<TrafikverketResponse>;
 
 export interface TrafikverketSyncResult {
   skipped: boolean;
@@ -86,11 +90,11 @@ export const FETCH_TIMEOUT_MS = 30_000;
  * Exported for unit testing of the fetch-resilience paths (timeout / status /
  * non-JSON body); production wiring uses it via the {@link runTrafikverketSync}
  * default fetcher. */
-export const httpFetcher: SituationFetcher = async (authenticationKey) => {
+export const httpFetcher: SituationFetcher = async (authenticationKey, changedSince) => {
   const res = await fetch(TRAFIKVERKET_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'text/xml' },
-    body: buildTrafikverketRequestBody(authenticationKey),
+    body: buildTrafikverketRequestBody(authenticationKey, TRAFIKVERKET_QUERY_LIMIT, changedSince),
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
   if (!res.ok) {
@@ -321,6 +325,7 @@ export async function runTrafikverketSync(
   now: Date,
   apiKey: string | undefined,
   fetcher: SituationFetcher = httpFetcher,
+  changedSince?: Date,
 ): Promise<TrafikverketSyncResult> {
   if (!apiKey) {
     logger.info('Trafikverket sync skipped — no TRAFIKVERKET_API_KEY configured.');
@@ -329,7 +334,7 @@ export async function runTrafikverketSync(
 
   let response: TrafikverketResponse;
   try {
-    response = await fetcher(apiKey);
+    response = changedSince ? await fetcher(apiKey, changedSince) : await fetcher(apiKey);
   } catch (error) {
     if (isTransientFetchError(error)) {
       // A slow upstream tripping our own FETCH_TIMEOUT_MS bound (or a transient
@@ -351,6 +356,9 @@ export async function runTrafikverketSync(
     throw error;
   }
   const inspection = inspectTrafikverketResponse(response);
+  if (changedSince && inspection.structurallyValid && inspection.situationsReceived === 0) {
+    return { ...zeroResult(false), reconciliationSkipped: 'changes-only' };
+  }
   if (!inspection.structurallyValid || inspection.reconciliationSkipReason === 'empty-response') {
     logger.error('Trafikverket sync rejected an invalid/incomplete response', {
       situationsReceived: inspection.situationsReceived,
@@ -367,7 +375,10 @@ export async function runTrafikverketSync(
   const imported = parseTrafikverketResponse(response, (code) => {
     logger.info('Trafikverket: unrecognized MessageCodeValue (imported as hazard)', { code });
   });
-  let reconciliationSkipped = inspection.reconciliationSkipReason;
+  // A delta MUST NOT authorize deletion or extend the national feed's freshness.
+  let reconciliationSkipped: TrafikverketReconciliationSkipReason | null = changedSince
+    ? 'changes-only'
+    : inspection.reconciliationSkipReason;
 
   // Complete responses need one bounded collection scan both to compare
   // fingerprints and to identify vanished docs. Capped responses may not
@@ -486,6 +497,16 @@ export async function runTrafikverketSync(
     reconciliationSkipped,
   };
 
+  if (changedSince) {
+    if (writes.length) {
+      const signal = db.batch();
+      wakeMap(signal);
+      await signal.commit();
+    }
+    logger.info('Trafikverket incremental import', result);
+    return result;
+  }
+
   // LAST write of a successful run. If persistence/reconciliation fails, this
   // never advances and both read paths eventually suppress the stale imports.
   const metadata: Record<string, unknown> = {
@@ -497,29 +518,44 @@ export async function runTrafikverketSync(
     lastRun: result,
   };
   if (reconciliationSkipped === null) metadata.lastReconciledAt = Timestamp.fromDate(now);
-  await db
-    .collection(TRAFIKVERKET_SYNC_METADATA_COLLECTION)
-    .doc(TRAFIKVERKET_SYNC_METADATA_DOC)
-    .set(metadata, { merge: true });
+  const completion = db.batch();
+  completion.set(
+    db.collection(TRAFIKVERKET_SYNC_METADATA_COLLECTION).doc(TRAFIKVERKET_SYNC_METADATA_DOC),
+    metadata,
+    { merge: true },
+  );
+  if (writes.length || missingDeleted) wakeMap(completion);
+  await completion.commit();
 
   logger.info('Trafikverket sync complete', result);
   return result;
 }
 
-/** Every 30 minutes (the open feed refreshes on that order). */
+// Overlap consecutive updates to tolerate scheduler jitter. A complete national
+// reconciliation still runs twice an hour, even if the delta endpoint fails.
+export function changesSince(now: Date): Date | undefined {
+  return now.getUTCMinutes() % 30 === 0 ? undefined : new Date(now.getTime() - 3 * 60_000);
+}
+
 export const syncTrafikverket = onSchedule(
   {
     region: 'europe-west1',
-    maxInstances: MAX_INSTANCES_SCHEDULED,
+    maxInstances: 1,
     cpu: CPU_SCHEDULED,
     concurrency: 1,
     timeZone: 'Europe/Stockholm',
     memory: '256MiB' as const,
     timeoutSeconds: 300,
-    schedule: '*/30 * * * *',
+    schedule: '* * * * *',
     secrets: [TRAFIKVERKET_API_KEY],
   },
   withServerErrorReporting('incidents.syncTrafikverket', async () => {
-    await runTrafikverketSync(new Date(), TRAFIKVERKET_API_KEY.value() || undefined);
+    const now = new Date();
+    await runTrafikverketSync(
+      now,
+      TRAFIKVERKET_API_KEY.value() || undefined,
+      httpFetcher,
+      changesSince(now),
+    );
   }),
 );

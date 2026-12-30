@@ -90,7 +90,7 @@ private struct DriverFeedSession: View {
                         }
                         if !coordinator.state.loading && coordinator.state.comments.isEmpty { Text(strings["noComments"]) }
                     }
-                    if coordinator.state.loading { ProgressView(strings["loading"]) }
+                    if coordinator.state.loading && coordinator.state.posts.isEmpty && coordinator.state.post == nil { PagePlaceholder() }
                     if !coordinator.state.loading && coordinator.state.next != nil {
                         Button(action: coordinator.more) { Text(strings["more"]).frame(minHeight: 48) }.buttonStyle(.bordered)
                     }

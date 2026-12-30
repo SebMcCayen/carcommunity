@@ -44,6 +44,8 @@ final class IncidentMapCoordinator {
     @ObservationIgnored private weak var locationProvider: (any LocationProvider)?
     @ObservationIgnored nonisolated(unsafe) private var fixTask: Task<Void, Never>?
     @ObservationIgnored nonisolated(unsafe) private var authorizationTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var signalTask: Task<Void, Never>?
+    @ObservationIgnored private var incidentGeneration = 0
     @ObservationIgnored nonisolated(unsafe) private var pollTask: Task<Void, Never>?
     @ObservationIgnored nonisolated(unsafe) private var proximityDismissalTask: Task<Void, Never>?
     @ObservationIgnored private var alertedPoliceIds = Set<String>()
@@ -74,6 +76,7 @@ final class IncidentMapCoordinator {
     deinit {
         fixTask?.cancel()
         authorizationTask?.cancel()
+        signalTask?.cancel()
         pollTask?.cancel()
         proximityDismissalTask?.cancel()
     }
@@ -125,6 +128,7 @@ final class IncidentMapCoordinator {
     func setTrafficAlertsEnabled(_ enabled: Bool) {
         guard enabled != trafficAlertsEnabled else { return }
         trafficAlertsEnabled = enabled
+        incidentGeneration &+= 1
         refreshGeneration &+= 1
         if !enabled {
             incidents = []
@@ -134,6 +138,7 @@ final class IncidentMapCoordinator {
         updateMarkers()
         // Wake polling so enabling immediately repopulates the incident layer
         // and disabling immediately switches to the safety-only request path.
+        signalTask?.cancel()
         pollTask?.cancel()
         pollTask = nil
         startPollingIfNeeded()
@@ -141,6 +146,16 @@ final class IncidentMapCoordinator {
 
     private func startPollingIfNeeded() {
         guard (available || policeRepository != nil), surface != nil, pollTask == nil else { return }
+        if trafficAlertsEnabled, let incidentRepository {
+            let stream = incidentRepository.changes()
+            signalTask = Task { [weak self] in
+                for await _ in stream {
+                    guard !Task.isCancelled else { return }
+                    await self?.refreshAlerts()
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                }
+            }
+        }
         pollTask = Task { [weak self, weak surface] in
             guard let self else { return }
             while !Task.isCancelled {
@@ -154,6 +169,7 @@ final class IncidentMapCoordinator {
         invalidateContext()
         fixTask?.cancel()
         authorizationTask?.cancel()
+        signalTask?.cancel()
         pollTask?.cancel()
         proximityDismissalTask?.cancel()
         fixTask = nil
@@ -166,6 +182,29 @@ final class IncidentMapCoordinator {
         if clearMarkers { surface?.setIncidentMarkers([]) }
         surface = nil
         locationProvider = nil
+    }
+
+    // A signal should not restart the independent police proximity request.
+    private func refreshAlerts() async {
+        guard trafficAlertsEnabled, let surface else { return }
+        let center = surface.cameraSnapshot.map { MapPoint(longitude: $0.longitude, latitude: $0.latitude) }
+        if let center {
+            await loadAlerts(center, radius: IncidentViewport.radius(surface.visibleRadiusMeters()))
+        } else {
+            await refresh(surface: surface)
+        }
+    }
+
+    private func loadAlerts(_ center: MapPoint, radius: Double) async {
+        incidentGeneration &+= 1
+        let request = incidentGeneration
+        let mutations = mutationGeneration
+        let rows = await fetchIncidents(center: center, radius: radius)
+        guard !Task.isCancelled, request == incidentGeneration, mutations == mutationGeneration,
+              trafficAlertsEnabled, let rows else { return }
+        incidents = rows
+        reconcileSelections()
+        updateMarkers()
     }
 
     func refresh(surface: (any MapSurface)? = nil) async {
@@ -187,12 +226,7 @@ final class IncidentMapCoordinator {
         guard incidentCenter != nil || policeCenter != nil else { return }
         let radius = IncidentViewport.radius(targetSurface?.visibleRadiusMeters())
 
-        let newIncidents: [RoadIncident]?
-        if let incidentCenter {
-            newIncidents = await fetchIncidents(center: incidentCenter, radius: radius)
-        } else {
-            newIncidents = nil
-        }
+        if let incidentCenter { await loadAlerts(incidentCenter, radius: radius) }
         let newPolice: [PoliceReport]?
         if let policeCenter {
             newPolice = await fetchPolice(center: policeCenter, radius: radius)
@@ -201,7 +235,6 @@ final class IncidentMapCoordinator {
         }
         guard !Task.isCancelled, refresh == refreshGeneration,
               mutations == mutationGeneration else { return }
-        if let newIncidents { incidents = newIncidents }
         if let newPolice { policeReports = newPolice.filter { $0.isLive(at: now()) } }
         reconcileSelections()
         reconcileProximity()
@@ -571,6 +604,7 @@ final class IncidentMapCoordinator {
     private func invalidateContext() {
         contextGeneration &+= 1
         mutationGeneration &+= 1
+        incidentGeneration &+= 1
         refreshGeneration &+= 1
     }
 

@@ -92,6 +92,16 @@ class IncidentReportController(
     private val repository: IncidentRepository,
     private val locationProvider: suspend () -> LatLng?,
 ) {
+    private var revision = 0L
+
+    suspend fun listenForChanges(onChange: () -> Unit) {
+        repository.changes().collect {
+            onChange()
+            // Immediate leading edge. Conflate bursts to one trailing refresh.
+            delay(2_000)
+        }
+    }
+
     private val nearbyFlow = MutableStateFlow<List<Incident>>(emptyList())
 
     /** Active incidents near the last refreshed centre, for the map layer. */
@@ -157,6 +167,8 @@ class IncidentReportController(
     private suspend fun submit(type: IncidentType, here: LatLng, note: String?): ReportOutcome {
         return try {
             val reported = repository.report(type, here, note)
+            revision++
+            add(reported)
             // Best-effort sweep for everything else nearby. refresh() handles its
             // own non-cancellation failures internally, so a failed refresh never
             // fails the report; cancellation still propagates.
@@ -408,6 +420,7 @@ class IncidentReportController(
      * clearing it.
      */
     suspend fun refresh(center: LatLng, radiusMeters: Double = IncidentRepository.DEFAULT_RADIUS_METERS) {
+        val request = ++revision
         val fetched =
             try {
                 repository.listNearby(center, radiusMeters)
@@ -418,7 +431,7 @@ class IncidentReportController(
                 // Any real fetch failure leaves the previous list intact.
                 return
             }
-        nearbyFlow.value = fetched
+        if (request == revision) nearbyFlow.value = fetched
     }
 
     /**

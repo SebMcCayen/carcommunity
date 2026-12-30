@@ -30,12 +30,13 @@ struct PointsScreen: View {
         .kccReadingSurface(pageBackground: true)
         .tint(KccTheme.driver)
         .task { coordinator.start() }
+        .onDisappear { coordinator.pause() }
     }
 
     @ViewBuilder private var entries: some View {
         switch coordinator.entriesState {
         case .loading:
-            ProgressView("points.loading").frame(maxWidth: .infinity).padding(KccSpacing.s4)
+            PagePlaceholder().frame(maxWidth: .infinity).padding(KccSpacing.s4)
         case .unavailable:
             SettingsStateCard(title: "points.screenTitle", message: "points.error", symbol: "tray")
         case .failed:

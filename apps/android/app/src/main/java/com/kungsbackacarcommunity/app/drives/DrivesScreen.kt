@@ -267,14 +267,7 @@ fun DrivesListScreen(
             }
 
             when (state) {
-                DriveHistoryListState.Loading ->
-                    item {
-                        Text(
-                            text = stringResource(R.string.savedDrives_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                DriveHistoryListState.Loading -> item { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 is DriveHistoryListState.Error ->
                     item {

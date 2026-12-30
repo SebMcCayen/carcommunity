@@ -96,7 +96,7 @@ struct ChatScreen: View {
                              latestIsOwn: coordinator.messages.last?.senderUid == currentUid) {
             if coordinator.canLoadOlder { loadOlderControl(coordinator) }
             if coordinator.threadLoading && coordinator.messages.isEmpty {
-                ProgressView().padding(KccSpacing.s4)
+                PagePlaceholder().padding(KccSpacing.s4)
             } else if coordinator.messages.isEmpty {
                 Text("dm.emptyThread").foregroundStyle(.secondary)
                     .multilineTextAlignment(.center).padding(KccSpacing.s6)

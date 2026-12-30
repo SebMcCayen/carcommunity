@@ -168,6 +168,10 @@ describe('incidents.report + listNearby', () => {
       })
     ).data as { id: string; type: string; source: string; expiresAt: string };
 
+    const signal = clientDoc(clientDb, 'mapSignals', 'incidents');
+    const wake = await clientGetDoc(signal);
+    expect(Object.keys(wake.data() ?? {})).toEqual(['changedAt']);
+    await expect(clientSetDoc(signal, { changedAt: new Date() })).rejects.toThrow();
     expect(created.type).toBe('roadwork');
     expect(created.source).toBe('user');
 
@@ -1315,6 +1319,47 @@ describe('incidents Trafikverket importer', () => {
     ).toBe('Uppdaterad text');
   });
 
+  it('imports a new crash without reconciling or extending freshness of the full feed', async () => {
+    const response = (id: string) => ({
+      RESPONSE: {
+        RESULT: [
+          {
+            Situation: [
+              {
+                Id: id,
+                Deviation: [
+                  { Id: id, MessageType: 'Olycka', Geometry: { WGS84: 'POINT (12.0757 57.4874)' } },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const now = new Date();
+    await runTrafikverketSync(now, 'fake-key', async () => response('delta-old'));
+    const metadata = adminDb.doc('incidentSyncMetadata/trafikverket');
+    const before = await metadata.get();
+    const changes = () =>
+      runTrafikverketSync(
+        new Date(now.getTime() + 60000),
+        'fake-key',
+        async () => response('delta-new'),
+        now,
+      );
+    expect(await changes()).toMatchObject({ created: 1, missingDeleted: 0 });
+    const wake = adminDb.doc('mapSignals/incidents');
+    const sent = await wake.get();
+    expect(await changes()).toMatchObject({ created: 0, unchangedSkipped: 1 });
+    expect((await wake.get()).updateTime).toEqual(sent.updateTime);
+    expect((await metadata.get()).updateTime).toEqual(before.updateTime);
+    for (const id of ['delta-old', 'delta-new']) {
+      expect(
+        (await adminDb.collection('incidents').doc(importedIncidentDocId(id)).get()).get('type'),
+      ).toBe('accident');
+    }
+  });
+
   it('recursively deletes imported incidents missing from a complete response', async () => {
     const deviation = (id: string) => ({
       Id: id,
@@ -1521,18 +1566,21 @@ describe('incidents Trafikverket importer', () => {
         ],
       },
     }));
-    await adminDb.collection('incidents').doc(legacyId).set({
-      type: 'roadwork',
-      status: 'active',
-      source: 'trafikverket',
-      reporterUid: null,
-      note: null,
-      latitude: KBA.latitude,
-      longitude: KBA.longitude,
-      geoCell: '319_67',
-      createdAt: Timestamp.now(),
-      expiresAt: Timestamp.fromMillis(Date.now() + 60 * 60 * 1000),
-    });
+    await adminDb
+      .collection('incidents')
+      .doc(legacyId)
+      .set({
+        type: 'roadwork',
+        status: 'active',
+        source: 'trafikverket',
+        reporterUid: null,
+        note: null,
+        latitude: KBA.latitude,
+        longitude: KBA.longitude,
+        geoCell: '319_67',
+        createdAt: Timestamp.now(),
+        expiresAt: Timestamp.fromMillis(Date.now() + 60 * 60 * 1000),
+      });
     const reader = await createProvisionedUser('inc-tv-fresh-reader');
     await signInAs(reader);
     const nearby = async () =>

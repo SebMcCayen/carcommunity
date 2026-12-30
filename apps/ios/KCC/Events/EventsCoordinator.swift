@@ -149,9 +149,13 @@ final class EventsCoordinator {
     /// from the same repository). A fresh coordinator per push, like
     /// Android's per-selection observation keys.
     func makeDetailCoordinator(eventId: String) -> EventDetailCoordinator {
-        EventDetailCoordinator(
+        let preview: EventSummary?
+        if case .loaded(let rows) = state { preview = rows.first { $0.id == eventId } }
+        else { preview = nil }
+        return EventDetailCoordinator(
             repository: repository,
             eventId: eventId,
+            preview: preview,
             eventChatRepository: eventChatRepository,
             groupDriveRepository: groupDriveRepository,
             locationProvider: locationProvider
