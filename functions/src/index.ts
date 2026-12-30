@@ -1616,7 +1616,11 @@ export const carCommunityAccess = { onAccessWrite, onIdentityWrite };
 /** Canonical shared-club invitation delivery; Driver remains the invitation writer. */
 export { onInvitationWritten as onClubInvitationWritten } from './clubInvitations';
 
-import { set as setMessageReaction, getMine as getMyMessageReactions } from './chatReactions';
+import {
+  set as setMessageReaction,
+  list as listMessageReactions,
+  getMine as getMyMessageReactions,
+} from './chatReactions';
 import {
   communityRemoved,
   convoyRemoved,
@@ -1626,7 +1630,11 @@ import {
   clubArchived,
   cleanup as reactionCleanup,
 } from './chatReactions/lifecycle';
-export const chatReactions = { set: setMessageReaction, getMine: getMyMessageReactions };
+export const chatReactions = {
+  set: setMessageReaction,
+  list: listMessageReactions,
+  getMine: getMyMessageReactions,
+};
 export const chatReactionLifecycle = {
   communityRemoved,
   convoyRemoved,

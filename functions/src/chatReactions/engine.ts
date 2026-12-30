@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   FieldValue,
   Timestamp,
@@ -12,6 +13,7 @@ import {
   nextCounts,
   unavailable,
   type ReactionInput,
+  type ReactionListInput,
   type ReactionRoom,
   type ReactionState,
 } from './core';
@@ -90,6 +92,21 @@ function budget(data: FirebaseFirestore.DocumentData | undefined, changing: bool
     changes: changes + Number(changing),
   };
 }
+// Two single-field range indexes keep both views bounded without scanning anonymous
+// selections. Only a random suffix is sent to clients, never a private record ID.
+function listPrefix(path: string, parentEpoch: string, emojiId?: string) {
+  return digest(JSON.stringify([path, parentEpoch, emojiId ?? null])) + ':';
+}
+
+function listKeys(input: ReactionInput, path: string, parentEpoch: string) {
+  if (!input.shareIdentity || !input.emojiId) return {};
+  const key = randomUUID();
+  return {
+    messageListKey: listPrefix(path, parentEpoch) + key,
+    emojiListKey: listPrefix(path, parentEpoch, input.emojiId) + key,
+  };
+}
+
 export class MessageReactionEngine {
   constructor(
     private readonly db: Firestore,
@@ -132,6 +149,7 @@ export class MessageReactionEngine {
             parentEpoch,
             roomKey: `${input.scope}:${input.roomId}`,
             ...result,
+            ...listKeys(input, path, parentEpoch),
             updatedAt: FieldValue.serverTimestamp(),
           });
           tx.update(parent.ref, { reactionCounts: counts, reactionCatalogVersion: '18.0' });
@@ -155,6 +173,93 @@ export class MessageReactionEngine {
     if (outcome.error) throw outcome.error;
     return outcome.value!;
   }
+  async list(uid: string, input: ReactionListInput) {
+    const path = messagePath(input, input.messageId);
+    const outcome = await this.db.runTransaction(async (tx) => {
+      await this.authorize(tx, uid, input, false);
+      const guard = this.db.doc(`chatReactionRateLimits/${uid}`);
+      const rate = await tx.get(guard);
+      const now = Date.now();
+      const next = budget(rate.data(), false, now);
+      const charge = () =>
+        tx.set(guard, { ...next, expireAt: Timestamp.fromMillis(now + 120_000) });
+      try {
+        const parentEpoch = epoch(await requireTarget(tx, this.db, uid, path));
+        const field = input.emojiId ? 'emojiListKey' : 'messageListKey';
+        const prefix = listPrefix(path, parentEpoch, input.emojiId);
+        const pageSize = 20;
+        const page = await tx.get(
+          this.db
+            .collection('chatMessageReactions')
+            .orderBy(field)
+            .startAfter(prefix + (input.cursor ?? ''))
+            .endBefore(prefix + 'g')
+            .limit(pageSize + 1),
+        );
+        const rows = page.docs.slice(0, pageSize);
+        const profiles = await Promise.all(
+          rows.map(async (row) => {
+            const reactor = row.get('uid');
+            const emojiId = row.get('emojiId');
+            if (
+              typeof reactor !== 'string' ||
+              !reactor ||
+              reactor.includes('/') ||
+              row.get('parentEpoch') !== parentEpoch ||
+              row.get('parentPath') !== path ||
+              typeof emojiId !== 'string' ||
+              !emojiId ||
+              (input.emojiId && emojiId !== input.emojiId)
+            )
+              return null;
+            const [user, ...blocks] = await tx.getAll(
+              this.db.doc(`users/${reactor}`),
+              ...(reactor === uid
+                ? []
+                : [
+                    this.db.doc(`userBlocks/${uid}/blocked/${reactor}`),
+                    this.db.doc(`userBlocks/${reactor}/blocked/${uid}`),
+                  ]),
+            );
+            const profile = user?.data();
+            if (
+              !profile ||
+              blocks.some((edge) => edge.exists) ||
+              profile.deleted ||
+              profile.suspended ||
+              profile.banned ||
+              ['deleted', 'suspended', 'deletionPending', 'banned'].includes(profile.status)
+            )
+              return null;
+            const avatar = profile.avatarPath;
+            const avatarPath =
+              typeof avatar === 'string' &&
+              avatar.length <= 500 &&
+              avatar.startsWith(`profileImages/${reactor}/`) &&
+              /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(avatar.split('/').slice(2).join('/'))
+                ? avatar
+                : null;
+            const displayName =
+              typeof profile.displayName === 'string'
+                ? profile.displayName.trim().slice(0, 100)
+                : null;
+            return { emojiId, mine: reactor === uid, displayName, avatarPath };
+          }),
+        );
+        const cursor =
+          page.size > pageSize ? String(rows[pageSize - 1]!.get(field)).slice(prefix.length) : null;
+        charge();
+        return { value: { items: profiles.filter((item) => item !== null), cursor } };
+      } catch (error) {
+        if (!(error instanceof HttpsError)) throw error;
+        charge();
+        return { error };
+      }
+    });
+    if (outcome.error) throw outcome.error;
+    return outcome.value!;
+  }
+
   async getMine(uid: string, room: ReactionRoom, messageIds: string[]) {
     const outcome = await this.db.runTransaction(async (tx) => {
       await this.authorize(tx, uid, room, false);
@@ -177,7 +282,9 @@ export class MessageReactionEngine {
             if (error instanceof HttpsError && error.code === 'not-found') continue;
             throw error;
           }
-          const own = await tx.get(this.db.doc(`chatMessageReactions/${digest(uid + '\0' + path)}`));
+          const own = await tx.get(
+            this.db.doc(`chatMessageReactions/${digest(uid + '\0' + path)}`),
+          );
           items.push({ messageId, ...state(own, parentEpoch) });
         }
         tx.set(guard, { ...nextBudget, expireAt: Timestamp.fromMillis(now + 120_000) });

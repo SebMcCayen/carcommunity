@@ -17,6 +17,59 @@ import org.robolectric.RuntimeEnvironment
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class ReactionRoomRefreshTest {
+    @Test fun `cold taps render before reads and separate messages write independently`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val writes = mutableListOf<Map<String, Any?>>()
+        val state = ReactionRoomState(ReactionRoom("club", "test"), "cold-fixture", RuntimeEnvironment.getApplication(), this,
+            sessionIsCurrent = { true }, remoteCall = { name, payload ->
+                if (name == "driver-clubsGetMyMessageReactions") {
+                    release.await()
+                    mapOf("items" to listOf(mapOf("messageId" to "a", "version" to 4L, "emojiId" to "1f602")))
+                } else {
+                    assertEquals("driver-clubsSetMessageReaction", name)
+                    writes.add(payload)
+                    mapOf("emojiId" to payload["emojiId"], "version" to 5L, "counts" to mapOf("1f44d" to 3L))
+                }
+            })
+        state.store.clear(); state.enabled = true
+        state.register("a", mapOf("1f44d" to 2L, "1f602" to 1L))
+        state.select("a"); state.choose("1f44d")
+        assertNull(state.selectedId)
+        assertEquals(3L, state.visible["a"]?.get("1f44d"))
+        assertNull(state.store.own(state.room, "a"))
+        state.register("b", mapOf("1f44d" to 2L)); state.own["b"] = ReactionChoice(null, 0)
+        state.react("b", "1f44d"); runCurrent()
+        assertEquals("b", writes.single()["messageId"])
+        assertTrue(state.busy)
+        release.complete(Unit); runCurrent()
+        assertEquals(4L, writes.last()["expectedVersion"])
+        assertEquals(true, writes.last()["shareIdentity"])
+        assertEquals(mapOf("1f44d" to 3L), state.visible["a"])
+        state.invalidate(); state.store.clear()
+    }
+
+    @Test fun `second chip tap while saving removes without losing ordering`() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val writes = mutableListOf<Map<String, Any?>>()
+        val state = ReactionRoomState(ReactionRoom("community", "global"), "second-fixture", RuntimeEnvironment.getApplication(), this,
+            sessionIsCurrent = { true }, remoteCall = { _, payload ->
+                writes.add(payload); release.await()
+                mapOf("emojiId" to payload["emojiId"], "version" to writes.size.toLong(),
+                    "counts" to mapOf("1f44d" to if (writes.size == 1) 3L else 2L))
+            })
+        state.store.clear(); state.enabled = true
+        state.register("a", mapOf("1f44d" to 2L)); state.own["a"] = ReactionChoice(null, 0)
+        state.react("a", "1f44d"); runCurrent()
+        state.react("a", "1f44d")
+        assertNull(state.own["a"]?.emojiId)
+        assertEquals(2L, state.visible["a"]?.get("1f44d"))
+        release.complete(Unit); runCurrent()
+        assertEquals(listOf(0L, 1L), writes.map { it["expectedVersion"] })
+        assertNull(writes.last()["emojiId"])
+        assertEquals(2L, state.own["a"]?.version)
+        state.invalidate(); state.store.clear()
+    }
+
     @Test fun `selecting during a read preserves its response and queues a new visible message`() = runTest {
         val release = CompletableDeferred<Unit>()
         val batches = mutableListOf<List<String>>()

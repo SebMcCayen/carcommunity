@@ -46,7 +46,9 @@ class MessageReactionsCaptureTest {
                 { room: ReactionRoom, uid: String, context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope ->
                     ReactionRoomState(room, uid, context, scope, sessionIsCurrent = { true }, remoteCall = { name, payload ->
                         calls += name to payload
-                        if (name.endsWith("getMine")) mapOf("items" to (payload["messageIds"] as List<*>).map { id -> mapOf("messageId" to id, "emojiId" to chosen.takeIf { id == "incoming" }, "version" to if (id == "incoming") version else 0L) })
+                        if (name.endsWith("-list")) mapOf("items" to listOf(
+                            mapOf("displayName" to "Testmedlem C", "emojiId" to "1f44d", "mine" to false)))
+                        else if (name.endsWith("getMine")) mapOf("items" to (payload["messageIds"] as List<*>).map { id -> mapOf("messageId" to id, "emojiId" to chosen.takeIf { id == "incoming" }, "version" to if (id == "incoming") version else 0L) })
                         else {
                             mutationResponse.await()
                             val desired = payload["emojiId"] as? String
@@ -82,6 +84,15 @@ class MessageReactionsCaptureTest {
         }
         compose.waitUntil(15_000) { ::state.isInitialized && state.catalog.size == 3963 }
         compose.onNodeWithTag(CHAT_QUICK_EMOJI_ROW_TEST_TAG).assertDoesNotExist()
+        compose.onNodeWithText("👍 3").performTouchInput { longClick() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Testmedlem C").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Testmedlem C").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals("1f44d", calls.last { it.first.endsWith("-list") }.second["emojiId"])
+            assertFalse(calls.any { it.first.endsWith("-set") })
+        }
+        compose.onNodeWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(com.kungsbackacarcommunity.app.R.string.reactions_close)).performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Ses vid stationen kl 19?").performTouchInput { longClick() }
         compose.onNodeWithContentDescription("reaction-quick-row").assertIsDisplayed()
         screenshot("$theme-selected")

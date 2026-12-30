@@ -7,7 +7,7 @@ import { requireAcceptedConvoyMember } from '../chatchannels/convoyMembership';
 import { requireChatParticipant } from '../events/chatParticipant';
 import { MAX_INSTANCES_MEMBER } from '../shared/instanceLimits';
 import { MessageReactionEngine, type ReactionAuthority } from './engine';
-import { parse, setSchema, mineSchema, unavailable } from './core';
+import { parse, setSchema, listSchema, mineSchema, unavailable } from './core';
 
 export function reactionAuthority(request: CallableRequest): ReactionAuthority {
   return async (tx, uid, room, adding) => {
@@ -78,6 +78,13 @@ export const set = onCall(CALLABLE_OPTS, async (request) => {
   return new MessageReactionEngine(db, reactionAuthority(request)).set(
     request.auth.uid,
     parse(setSchema, request.data),
+  );
+});
+export const list = onCall(CALLABLE_OPTS, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to continue.');
+  return new MessageReactionEngine(db, reactionAuthority(request)).list(
+    request.auth.uid,
+    parse(listSchema, request.data),
   );
 });
 export const getMine = onCall(CALLABLE_OPTS, async (request) => {

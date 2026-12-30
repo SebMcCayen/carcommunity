@@ -733,6 +733,9 @@ export type CallableCostClass =
 export const CALLABLE_COST_CLASS: Record<string, CallableCostClass> = {
   'chatReactions.set': 'explicit-workload',
   'chatReactions.getMine': 'explicit-workload',
+  // Explicit long press/page only. Up to 21 reaction, 20 profile and 40 block reads
+  // plus standard authority/target checks and one guard write. Monitor member usage.
+  'chatReactions.list': 'variable-member',
   // Explicit page-frequency and authorization/join budgets live in workloads.ts.
   'driverFeed.list': 'explicit-workload',
   'driverFeed.detail': 'explicit-workload',

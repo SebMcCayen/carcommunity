@@ -4,6 +4,7 @@ import FirebaseAuth
 import FirebaseCore
 import FirebaseFirestore
 import FirebaseFunctions
+import FirebaseStorage
 import Foundation
 import SwiftUI
 
@@ -108,7 +109,8 @@ final class MessageReactionStore {
     var own: [String: MessageReactionChoice] = [:]
     var selectedID: String?
     var picker = false
-    var busy = false
+    var busy: Bool { !presentations.isEmpty }
+    var details: ReactionDetails?
     var failed = false
     fileprivate var visible: [String: [String: Int]] = [:]
     private var sourceCounts: [String: [String: Int]] = [:]
@@ -127,8 +129,9 @@ final class MessageReactionStore {
     private var flags: ListenerRegistration?
     private var authHandle: AuthStateDidChangeListenerHandle?
     private var refresh: Task<Void, Never>?
-    private var pending: (id: String, emoji: String?, version: Int, operation: String)?
-    private var pendingPresentation: (id: String, counts: [String: Int], choice: MessageReactionChoice)?
+    private var retries: [String: (emoji: String?, version: Int, operation: String)] = [:]
+    private var presentations: [String: (counts: [String: Int], choice: MessageReactionChoice)] = [:]
+    private var queued: Set<String> = []
     private var recorded: Set<String> = []
     init(room: MessageReactionRoom, uid: String, sessionIsCurrent: (() -> Bool)? = nil,
          readOverride: (([String]) async throws -> [String: MessageReactionChoice])? = nil,
@@ -178,7 +181,7 @@ final class MessageReactionStore {
         enabled = false; dismiss(); own = [:]; revisions = [:]
         sourceCounts = sourceCounts.filter { visible[$0.key] != nil }
         sourceRevisions = sourceRevisions.filter { sourceCounts[$0.key] != nil }
-        visible = sourceCounts; confirmedCounts = [:]; busy = false; pending = nil; pendingPresentation = nil
+        visible = sourceCounts; confirmedCounts = [:]; details = nil; retries = [:]; presentations = [:]; queued = []
         history.forget(room)
     }
     func dismiss() { selectedID = nil; picker = false; failed = false }
@@ -189,7 +192,7 @@ final class MessageReactionStore {
         sourceCounts[id] = counts
         if changed { nextSourceRevision += 1; sourceRevisions[id] = nextSourceRevision }
         // Listener echoes must not erase an in-flight optimistic reaction.
-        if busy, let presentation = pendingPresentation, presentation.id == id {
+        if let presentation = presentations[id] {
             visible[id] = presentation.counts
             own[id] = presentation.choice
             return
@@ -207,9 +210,10 @@ final class MessageReactionStore {
     func unregister(_ id: String) {
         visible[id] = nil; confirmedCounts[id] = nil
         // Retain the source revision across row recycling while its write is in flight.
-        if !busy || pending?.id != id { sourceCounts[id] = nil; sourceRevisions[id] = nil }
+        if presentations[id] == nil { sourceCounts[id] = nil; sourceRevisions[id] = nil }
         own[id] = nil; revisions[id] = nil; attempted[id] = nil
         if selectedID == id { dismiss() }
+        if details?.id == id { details = nil }
     }
     func displayedCounts(_ id: String, fallback: [String: Int]) -> [String: Int] { visible[id] ?? fallback }
     func request() {
@@ -222,24 +226,15 @@ final class MessageReactionStore {
             repeat {
                 self.refreshPending = false
                 do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-                guard self.generation == epoch, self.enabled, self.current, !self.busy else { return }
+                guard self.generation == epoch, self.enabled, self.current else { return }
                 let now = Date().timeIntervalSince1970
                 let candidates = (self.selectedID.map { [$0] } ?? []) + self.visible.keys.filter { $0 != self.selectedID }
-                let ids = Array(candidates.filter { self.visible[$0] != nil && now - (self.attempted[$0] ?? 0) > 10 && (self.own[$0] == nil || now - self.own[$0]!.fetchedAt > 60) }.prefix(50))
+                let ids = Array(candidates.filter { self.visible[$0] != nil && self.presentations[$0] == nil && now - (self.attempted[$0] ?? 0) > 10 && (self.own[$0] == nil || now - self.own[$0]!.fetchedAt > 60) }.prefix(50))
                 if ids.isEmpty { continue }
                 let readRevisions = ids.reduce(into: [String: Int]()) { $0[$1] = self.revisions[$1] }
                 ids.forEach { self.attempted[$0] = now }
                 do {
-                    let choices: [String: MessageReactionChoice]
-                    if let readOverride = self.readOverride { choices = try await readOverride(ids) }
-                    else {
-                        let response = try await self.functions.httpsCallable(self.mineName).call(["scope": self.room.scope, "roomId": self.room.roomID, "messageIds": ids])
-                        let items = (response.data as? [String: Any])?["items"] as? [[String: Any]] ?? []
-                        choices = items.reduce(into: [:]) { result, item in
-                            guard let id = item["messageId"] as? String, let version = item["version"] as? Int, version >= 0 else { return }
-                            result[id] = MessageReactionChoice(emojiID: item["emojiId"] as? String, version: version)
-                        }
-                    }
+                    let choices = try await self.readChoices(ids)
                     guard self.generation == epoch, self.current, !Task.isCancelled else { return }
                     for (id, choice) in choices where ids.contains(id) && self.visible[id] != nil && readRevisions[id] == self.revisions[id] {
                         self.own[id] = choice; self.history.remember(self.room, id: id, choice: choice)
@@ -253,67 +248,100 @@ final class MessageReactionStore {
             } while self.refreshPending
         }
     }
-    func choose(_ emojiID: String?) {
-        guard enabled, current, let id = selectedID, let counts = visible[id], let before = own[id], !busy else { failed = true; request(); return }
-        let desired = before.emojiID == emojiID ? nil : emojiID
-        guard before.emojiID != desired else { dismiss(); return }
-        let operation: String, expectedVersion: Int
-        if let pending, pending.id == id, pending.emoji == desired { operation = pending.operation; expectedVersion = pending.version }
-        else { operation = UUID().uuidString; expectedVersion = before.version }
-        let epoch = generation
-        let sourceRevisionBefore = sourceRevisions[id]
-        pending = (id, desired, expectedVersion, operation); busy = true
-        nextRevision += 1; revisions[id] = nextRevision
-        confirmedCounts[id] = nil
+    private func readChoices(_ ids: [String]) async throws -> [String: MessageReactionChoice] {
+        if let readOverride { return try await readOverride(ids) }
+        let response = try await functions.httpsCallable(mineName).call(["scope": room.scope, "roomId": room.roomID, "messageIds": ids])
+        let items = (response.data as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        return items.reduce(into: [:]) { result, item in
+            guard let id = item["messageId"] as? String, let version = item["version"] as? Int, version >= 0 else { return }
+            result[id] = MessageReactionChoice(emojiID: item["emojiId"] as? String, version: version)
+        }
+    }
+
+    private func project(_ id: String, counts: [String: Int], before: MessageReactionChoice, desired: String?) {
         var optimistic = counts
         if let previous = before.emojiID {
             let count = (optimistic[previous] ?? 0) - 1
             optimistic[previous] = count > 0 ? count : nil
         }
         if let desired { optimistic[desired] = (optimistic[desired] ?? 0) + 1 }
-        let optimisticChoice = MessageReactionChoice(emojiID: desired, version: before.version)
-        pendingPresentation = (id, optimistic, optimisticChoice)
-        visible[id] = optimistic
-        own[id] = optimisticChoice
-        dismiss()
+        let choice = MessageReactionChoice(emojiID: desired, version: before.version)
+        presentations[id] = (optimistic, choice)
+        if visible[id] != nil { visible[id] = optimistic; own[id] = choice }
+    }
+
+    func choose(_ emojiID: String?) {
+        if let id = selectedID { react(id, emojiID) }
+    }
+
+    func react(_ id: String, _ emojiID: String?) {
+        guard enabled, current, let initial = visible[id] else { return }
+        let known = own[id]
+        let desired = known?.emojiID == emojiID ? nil : emojiID
+        let inFlight = presentations[id] != nil
+        let epoch = generation
+        let originalRevision = sourceRevisions[id]
+        nextRevision += 1; revisions[id] = nextRevision
+        confirmedCounts[id] = nil
+        project(id, counts: initial, before: known ?? MessageReactionChoice(emojiID: nil, version: 0), desired: desired)
+        if selectedID == id { dismiss() }
+        // Each message has an independent writer. A second tap updates its final intent.
+        if inFlight { queued.insert(id); return }
         Task {
-            guard generation == epoch, current else { return }
             defer {
                 if generation == epoch {
                     if visible[id] == nil { sourceCounts[id] = nil; sourceRevisions[id] = nil; revisions[id] = nil }
-                    pendingPresentation = nil
-                    busy = false; request()
+                    presentations[id] = nil; queued.remove(id); request()
                 }
             }
+            guard generation == epoch, current else { return }
             do {
-                let confirmation: MessageReactionConfirmation
-                if let setOverride { confirmation = try await setOverride(id, desired, expectedVersion, operation) }
+                var before: MessageReactionChoice
+                if let known { before = known }
                 else {
-                    let response = try await Self.setReaction(functions: functions, name: setName,
-                        room: room, messageID: id, emojiID: desired,
-                        expectedVersion: expectedVersion, operationID: operation)
-                    guard let data = response.data as? [String: Any], let version = data["version"] as? Int else { throw CocoaError(.coderReadCorrupt) }
-                    confirmation = MessageReactionConfirmation(choice: MessageReactionChoice(emojiID: data["emojiId"] as? String, version: version), counts: MessageReactionParser.counts(data["counts"]))
+                    let choices = try await readChoices([id])
+                    guard let fetched = choices[id] else { throw CocoaError(.coderReadCorrupt) }
+                    before = fetched
                 }
                 guard generation == epoch, current else { return }
-                pending = nil
+                var target = before.emojiID == emojiID ? nil : emojiID
+                if queued.remove(id) != nil { target = presentations[id]?.choice.emojiID }
+                var revision = originalRevision
+                var counts = initial
+                if known == nil {
+                    revision = sourceRevisions[id]
+                    if originalRevision != revision { counts = sourceCounts[id] ?? initial }
+                    project(id, counts: counts, before: before, desired: target)
+                }
+                while before.emojiID != target {
+                    let operation: String
+                    if let retry = retries[id], retry.emoji == target, retry.version == before.version { operation = retry.operation }
+                    else { operation = UUID().uuidString }
+                    retries[id] = (target, before.version, operation)
+                    let confirmation = try await writeChoice(id, target, before.version, operation)
+                    guard generation == epoch, current else { return }
+                    retries[id] = nil
+                    counts = sourceRevisions[id] != revision ? (sourceCounts[id] ?? confirmation.counts) : confirmation.counts
+                    before = confirmation.choice
+                    if let target, before.emojiID == target, recorded.insert(operation).inserted { history.record(target) }
+                    if recorded.count > 100, let first = recorded.first { recorded.remove(first) }
+                    guard queued.remove(id) != nil else { break }
+                    target = presentations[id]?.choice.emojiID
+                    revision = sourceRevisions[id]
+                    project(id, counts: counts, before: before, desired: target)
+                }
                 if visible[id] != nil {
-                    // The listener can advance beyond the callable's count snapshot while it is in flight.
-                    // Prefer that changed source instead of pinning an older response indefinitely.
-                    let counts = sourceRevisions[id] != sourceRevisionBefore ? (sourceCounts[id] ?? confirmation.counts) : confirmation.counts
                     visible[id] = counts
                     confirmedCounts[id] = sourceCounts[id] == counts ? nil : counts
                     nextRevision += 1; revisions[id] = nextRevision
-                    own[id] = confirmation.choice
+                    own[id] = before
                 }
-                history.remember(room, id: id, choice: confirmation.choice)
-                if let desired, confirmation.choice.emojiID == desired, recorded.insert(operation).inserted { history.record(desired) }
-                if recorded.count > 100, let first = recorded.first { recorded.remove(first) }
+                history.remember(room, id: id, choice: before)
                 history.save()
             } catch {
                 guard generation == epoch, current else { return }
                 let code = FunctionsErrorCode(rawValue: (error as NSError).code)
-                if code == .aborted || code == .permissionDenied || code == .notFound || code == .failedPrecondition { pending = nil }
+                if code == .aborted || code == .permissionDenied || code == .notFound || code == .failedPrecondition { retries[id] = nil }
                 confirmedCounts[id] = nil
                 if visible[id] != nil { visible[id] = sourceCounts[id] }
                 nextRevision += 1; revisions[id] = nextRevision
@@ -323,6 +351,34 @@ final class MessageReactionStore {
         }
     }
 
+    private func writeChoice(_ id: String, _ desired: String?, _ version: Int, _ operation: String) async throws -> MessageReactionConfirmation {
+        if let setOverride { return try await setOverride(id, desired, version, operation) }
+        let response = try await Self.setReaction(functions: functions, name: setName,
+            room: room, messageID: id, emojiID: desired, expectedVersion: version, operationID: operation)
+        guard let data = response.data as? [String: Any], let updated = data["version"] as? Int else { throw CocoaError(.coderReadCorrupt) }
+        return MessageReactionConfirmation(choice: MessageReactionChoice(emojiID: data["emojiId"] as? String, version: updated),
+            counts: MessageReactionParser.counts(data["counts"]))
+    }
+
+    func loadDetails(_ filter: ReactionDetails, cursor: String?) async throws -> ReactionPage {
+        let epoch = generation
+        guard enabled, current, details?.id == filter.id else { throw CancellationError() }
+        let name = room.scope == "club" ? "driver-clubsListMessageReactions" : "chatReactions-list"
+        var input = ["scope": room.scope, "roomId": room.roomID, "messageId": filter.id]
+        input["emojiId"] = filter.emojiID
+        input["cursor"] = cursor
+        let response = try await functions.httpsCallable(name).call(input)
+        try Task.checkCancellation()
+        guard enabled, current, generation == epoch, details?.id == filter.id else { throw CancellationError() }
+        guard let data = response.data as? [String: Any], let rows = data["items"] as? [[String: Any]] else { throw CocoaError(.coderReadCorrupt) }
+        let items = rows.compactMap { row -> ReactionPerson? in
+            guard let key = row["emojiId"] as? String, let emoji = catalog.first(where: { $0.id == key }) else { return nil }
+            return ReactionPerson(name: row["displayName"] as? String, avatar: row["avatarPath"] as? String,
+                mine: row["mine"] as? Bool == true, glyph: emoji.glyph)
+        }
+        return ReactionPage(people: items, cursor: data["cursor"] as? String)
+    }
+
     // Build and consume the untyped SDK payload outside the main actor. Only
     // Sendable request values and the SDK's transferred result cross that boundary.
     private nonisolated static func setReaction(functions: Functions, name: String,
@@ -330,7 +386,7 @@ final class MessageReactionStore {
         expectedVersion: Int, operationID: String) async throws -> sending HTTPSCallableResult {
         let payload: [String: Any] = ["scope": room.scope, "roomId": room.roomID,
             "messageId": messageID, "emojiId": emojiID as Any? ?? NSNull(),
-            "expectedVersion": expectedVersion, "operationId": operationID]
+            "expectedVersion": expectedVersion, "operationId": operationID, "shareIdentity": true]
         return try await functions.httpsCallable(name).call(payload)
     }
 }
@@ -375,7 +431,6 @@ struct MessageReactionHost<Content: View>: View {
                             HStack(spacing: KccSpacing.s2) { selected.actions }
                                 .labelStyle(ReactionActionLabelStyle()).buttonStyle(.plain)
                             if store.failed { Button("reactions.error") { store.reload() }.font(.footnote).foregroundStyle(KccTheme.error) }
-                            if store.busy { ProgressView() }
                         }
                         .padding(KccSpacing.s3).frame(width: width)
                         .background(KccTheme.surface, in: RoundedRectangle(cornerRadius: KccRadius.lg))
@@ -383,6 +438,9 @@ struct MessageReactionHost<Content: View>: View {
                         .position(x: x, y: min(geometry.size.height - 52, rect.maxY + (store.visible[id]?.isEmpty == false ? 48 : 0) + 52))
                     }
                 }
+            }
+            .sheet(item: $store.details) { details in
+                ReactionDetailsSheet(store: store, filter: details)
             }
             .sheet(isPresented: $store.picker) { ReactionEmojiPicker(store: store) }
             .task(id: readingActive && scenePhase == .active) {
@@ -438,13 +496,24 @@ private struct ReactionChips: View {
             ForEach(Array(sorted.prefix(3)), id: \.key) { entry in
                 if let emoji = store.catalog.first(where: { $0.id == entry.key }) {
                     let selected = store.own[id]?.emojiID == entry.key
-                    Button { store.select(id); store.choose(entry.key) } label: {
+                    Group {
                         HStack(alignment: .center, spacing: 3) { Text(emoji.glyph); Text(entry.value.formatted()) }
                             .padding(.horizontal, KccSpacing.s2).frame(minWidth: 44, minHeight: 44, alignment: .center)
                             .background(KccTheme.subtle, in: Capsule())
                             .overlay(Capsule().stroke(selected ? KccPalette.crownGold : KccTheme.border))
                     }
-                    .buttonStyle(.plain).accessibilityLabel(emoji.name + ", " + String(entry.value))
+                    .contentShape(Capsule())
+                    .gesture(LongPressGesture().exclusively(before: TapGesture()).onEnded { gesture in
+                        switch gesture {
+                        case .first: store.details = ReactionDetails(id: id, emojiID: entry.key)
+                        case .second: store.react(id, entry.key)
+                        }
+                    })
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { store.react(id, entry.key) }
+                    .accessibilityAction(named: Text("reactions.details")) { store.details = ReactionDetails(id: id, emojiID: entry.key) }
+                    .accessibilityLabel(emoji.name + ", " + String(entry.value))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
@@ -479,7 +548,7 @@ private struct ReactionEmojiButton: View {
         Button { store.choose(emoji.id) } label: { Text(emoji.glyph).font(.system(size: 25)).frame(width: 48, height: 48)
                 .background(KccTheme.subtle, in: Circle())
                 .overlay(Circle().stroke(store.own[store.selectedID ?? ""]?.emojiID == emoji.id ? KccPalette.crownGold : KccTheme.border)) }
-            .buttonStyle(.plain).disabled(store.busy || store.own[store.selectedID ?? ""] == nil)
+            .buttonStyle(.plain)
             .accessibilityLabel(emoji.name)
     }
 }
@@ -578,6 +647,138 @@ struct ReactionReportAction: View {
                 }
             }
         } label: { Label("chat.reportMessage", systemImage: "flag") }
+        }
+    }
+}
+
+struct ReactionDetails: Identifiable, Hashable {
+    let id: String
+    var emojiID: String?
+}
+struct ReactionPerson: Identifiable {
+    let id = UUID()
+    let name: String?
+    let avatar: String?
+    let mine: Bool
+    let glyph: String
+}
+struct ReactionPage {
+    let people: [ReactionPerson]
+    let cursor: String?
+}
+
+private struct ReactionDetailsSheet: View {
+    let store: MessageReactionStore
+    @State private var filter: ReactionDetails
+    @State private var people: [ReactionPerson] = []
+    @State private var cursor: String?
+    @State private var next: String?
+    @State private var loading = true
+    @State private var failed = false
+    @State private var request = UUID()
+
+    init(store: MessageReactionStore, filter: ReactionDetails) {
+        self.store = store
+        _filter = State(initialValue: filter)
+    }
+
+    private var counts: [String: Int] { store.displayedCounts(filter.id, fallback: [:]) }
+    private var keys: [String] {
+        let totals = counts
+        return totals.keys.sorted { a, b in
+            let left = totals[a] ?? 0, right = totals[b] ?? 0
+            return left == right ? a < b : left > right
+        }
+    }
+
+    private func tab(_ label: String, key: String?) -> some View {
+        let selected = filter.emojiID == key
+        return Button {
+            guard !selected else { return }
+            filter.emojiID = key
+            people = []; next = nil; cursor = nil; loading = true; failed = false
+            request = UUID()
+        } label: {
+            Text(label).padding(.horizontal, KccSpacing.s3).frame(minHeight: 44)
+                .background(KccTheme.subtle, in: Capsule())
+                .overlay(Capsule().stroke(selected ? KccPalette.crownGold : KccTheme.border))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    var body: some View {
+        VStack(spacing: KccSpacing.s2) {
+            HStack {
+                Text("reactions.title").font(.headline)
+                Spacer()
+                Button("reactions.close") { store.details = nil }.frame(minHeight: 44)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: KccSpacing.s2) {
+                    tab(String(localized: "reactions.everyone") + " " + counts.values.reduce(0, +).formatted(), key: nil)
+                    ForEach(keys, id: \.self) { key in
+                        if let emoji = store.catalog.first(where: { $0.id == key }) {
+                            tab(emoji.glyph + " " + (counts[key] ?? 0).formatted(), key: key)
+                        }
+                    }
+                }
+            }.frame(height: 48)
+            ScrollView {
+                LazyVStack(spacing: KccSpacing.s2) {
+                    ForEach(people) { person in ReactionPersonRow(person: person) }
+                    if loading { ProgressView().padding() }
+                    else if failed {
+                        Button("reactions.loadError") { cursor = nil; request = UUID() }.frame(minHeight: 44)
+                    } else if let next {
+                        Button("reactions.more") { cursor = next; request = UUID() }.frame(minHeight: 44)
+                    } else if people.isEmpty { Text("reactions.empty").padding() }
+                }
+            }.id(filter)
+            Text("reactions.privacy").font(.footnote).foregroundStyle(KccTheme.secondary)
+        }
+        .padding()
+        .presentationDetents([.height(CGFloat(220 + min(counts.values.reduce(0, +), 5) * 54)), .large])
+        .presentationDragIndicator(.visible)
+        .task(id: request) {
+            let token = request
+            loading = true; failed = false
+            do {
+                let page = try await store.loadDetails(filter, cursor: cursor)
+                guard token == request, !Task.isCancelled else { return }
+                people += page.people
+                next = page.cursor
+            } catch {
+                guard token == request, !Task.isCancelled else { return }
+                people = []; next = nil; failed = true
+            }
+            loading = false
+        }
+    }
+}
+
+private struct ReactionPersonRow: View {
+    let person: ReactionPerson
+    @State private var url: URL?
+    var body: some View {
+        let name = person.name.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "reactions.member")
+        HStack(spacing: KccSpacing.s3) {
+            AsyncImage(url: url) { phase in
+                if let image = phase.image { image.resizable().scaledToFill() }
+                else { Image(systemName: "person.fill").foregroundStyle(KccTheme.secondary) }
+            }
+            .frame(width: 36, height: 36).background(KccTheme.subtle).clipShape(Circle())
+            .accessibilityHidden(true)
+            Text(person.mine ? name + " (" + String(localized: "reactions.you") + ")" : name).lineLimit(2)
+            Spacer()
+            Text(person.glyph).font(.title2)
+        }
+        .frame(minHeight: 44)
+        .task(id: person.avatar) {
+            url = nil
+            guard let path = person.avatar, FirebaseApp.app() != nil else { return }
+            let resolved = try? await Storage.storage().reference(withPath: path).downloadURL()
+            if !Task.isCancelled { url = resolved }
         }
     }
 }
