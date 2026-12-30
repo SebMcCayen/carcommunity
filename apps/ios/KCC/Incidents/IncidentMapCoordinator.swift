@@ -261,6 +261,9 @@ final class IncidentMapCoordinator {
         do {
             let reported = try await incidentRepository.report(type: type, at: location, note: nil)
             if contextIsCurrent(context) {
+                // A nearby read can start while the upload is in flight.
+                // Fence that older snapshot again when the write commits.
+                incidentGeneration &+= 1
                 upsert(reported)
                 updateMarkers()
             }
@@ -360,6 +363,7 @@ final class IncidentMapCoordinator {
         do {
             let result = try await repository.confirm(incidentId: selectedIncident.id)
             guard contextIsCurrent(context) else { return }
+            incidentGeneration &+= 1
             patchIncident(id: selectedIncident.id) {
                 $0.confirmationCount = result.confirmationCount
                 $0.clearedCount = result.clearedCount
@@ -392,6 +396,7 @@ final class IncidentMapCoordinator {
         do {
             let result = try await repository.reportCleared(incidentId: incident.id, fix: fix)
             guard contextIsCurrent(context) else { return }
+            incidentGeneration &+= 1
             if result.removed {
                 incidents.removeAll { $0.id == incident.id }
                 selectedIncident = nil
@@ -429,6 +434,7 @@ final class IncidentMapCoordinator {
         do {
             try await repository.remove(incidentId: incident.id)
             guard contextIsCurrent(context) else { return }
+            incidentGeneration &+= 1
             incidents.removeAll { $0.id == incident.id }
             selectedIncident = nil
             updateMarkers()

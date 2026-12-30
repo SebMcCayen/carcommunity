@@ -29,6 +29,7 @@ final class DriveHistoryCoordinator {
     private let repository: DriveHistoryRepository?
     @ObservationIgnored private var nextCursorRideId: String?
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var pageGeneration = 0
     @ObservationIgnored private var routeGeneration = 0
     @ObservationIgnored private var attemptedImages: Set<String> = []
 
@@ -56,7 +57,9 @@ final class DriveHistoryCoordinator {
     private var lastPageAt: ContinuousClock.Instant?
 
     func pause() {
+        pageGeneration += 1
         generation += 1
+        deleteFailed = false
         clearRoute()
         statsState = .idle
         loadingMore = false
@@ -82,7 +85,7 @@ final class DriveHistoryCoordinator {
         nextCursorRideId = nil
         do {
             let page = try await repository.listHistory(cursorRideId: nil, pageSize: Self.pageSize)
-            guard request == generation else { return }
+            guard request == generation, !Task.isCancelled else { return }
             apply(page, replacing: true)
         } catch {
             guard request == generation, !Task.isCancelled else { return }
@@ -108,6 +111,7 @@ final class DriveHistoryCoordinator {
 
     func delete(_ drive: SavedDrive) async {
         guard let repository, deletingRideId == nil else { return }
+        let page = pageGeneration
         deletingRideId = drive.id
         deleteFailed = false
         defer { deletingRideId = nil }
@@ -115,10 +119,12 @@ final class DriveHistoryCoordinator {
             try await repository.deleteDrive(rideId: drive.id)
             lastPageAt = nil
             drives.removeAll { $0.id == drive.id }
+            guard page == pageGeneration, !Task.isCancelled else { return }
             await load()
+            guard page == pageGeneration, !Task.isCancelled else { return }
             await loadStats()
         } catch {
-            guard !Task.isCancelled else { return }
+            guard page == pageGeneration, !Task.isCancelled else { return }
             deleteFailed = true
         }
     }
@@ -126,13 +132,14 @@ final class DriveHistoryCoordinator {
     func loadStats(calendar: Calendar = .current, now: Date = .now) async {
         guard let repository,
               let month = calendar.dateInterval(of: .month, for: now) else { return }
+        let page = pageGeneration
         statsState = .loading
         do {
-            statsState = .loaded(try await repository.fetchStats(
-                monthStart: month.start, monthEnd: month.end
-            ))
+            let stats = try await repository.fetchStats(monthStart: month.start, monthEnd: month.end)
+            guard page == pageGeneration, !Task.isCancelled else { return }
+            statsState = .loaded(stats)
         } catch {
-            guard !Task.isCancelled else { return }
+            guard page == pageGeneration, !Task.isCancelled else { return }
             statsState = .failed
         }
     }
@@ -183,9 +190,11 @@ final class DriveHistoryCoordinator {
 
     private func resolveImages() {
         guard let repository else { return }
+        let page = pageGeneration
         for path in drives.compactMap(\.carImagePath) where attemptedImages.insert(path).inserted {
             Task { [weak self] in
                 guard let url = await repository.imageDownloadURL(for: path), let self else { return }
+                guard page == self.pageGeneration, self.drives.contains(where: { $0.carImagePath == path }) else { return }
                 self.imageURLs[path] = url
             }
         }

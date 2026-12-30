@@ -108,7 +108,7 @@ struct StartDrivingSheet: View {
         .presentationDetents([.medium, .large], selection: $detent)
         .kccDismissibleSheet()
         .presentationBackground(.regularMaterial)
-        .task { garage.start() }
+        .onAppear { garage.appear() }
         .onDisappear { garage.pause() }
         .task(id: needsRanking) {
             guard needsRanking, rankedVehicleIds == nil else { return }

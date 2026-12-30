@@ -252,7 +252,18 @@ final class GarageCoordinator {
     }
 
     // Keep the owner's last list while detached. Never carry tier proof over.
+    // The vehicle chooser can overlap the garage underneath its sheet.
+    // Keep a single pair of listeners until both views have disappeared.
+    @ObservationIgnored private var visibleViews = 0
+
+    func appear() {
+        visibleViews += 1
+        start()
+    }
+
     func pause() {
+        visibleViews = max(0, visibleViews - 1)
+        guard visibleViews == 0 else { return }
         vehicleSubscription?.cancel()
         vehicleSubscription = nil
         tierSubscription?.cancel()

@@ -127,6 +127,27 @@ final class DriveHistoryFeatureTests: XCTestCase {
     }
 
     @MainActor
+    func testPauseRetainsOnlyCommunityRowsAndDropsStats() async {
+        let repository = FakeRepository()
+        repository.pages = [
+            DriveHistoryPage(tier: .community, drives: [drive("a")], hasMore: false,
+                             nextCursorRideId: nil, hiddenDriveCount: 0),
+            DriveHistoryPage(tier: .supporter, drives: [drive("b")], hasMore: false,
+                             nextCursorRideId: nil, hiddenDriveCount: 0),
+        ]
+        let coordinator = DriveHistoryCoordinator(repository: repository)
+        await coordinator.load()
+        coordinator.pause()
+        XCTAssertEqual(coordinator.drives.map(\.id), ["a"])
+        await coordinator.load()
+        await coordinator.loadStats()
+        coordinator.pause()
+        XCTAssertTrue(coordinator.drives.isEmpty)
+        XCTAssertEqual(coordinator.statsState, .idle)
+        XCTAssertEqual(coordinator.state, .loading)
+    }
+
+    @MainActor
     func testFilteredEmptyPageCanLoadLaterMatchingPage() async {
         let repository = FakeRepository()
         repository.pages = [

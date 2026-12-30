@@ -49,7 +49,7 @@ struct GaragePanel: View {
         .foregroundStyle(KccTheme.text)
         .background(KccTheme.page)
         .accessibilityIdentifier("garage.screen")
-        .task { coordinator.start() }
+        .onAppear { coordinator.appear() }
         .onDisappear { coordinator.pause() }
         .sheet(isPresented: $isAddPresented) {
             VehicleFormSheet(coordinator: coordinator, vehicle: nil)
