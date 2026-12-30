@@ -333,12 +333,43 @@ final class DriverMotionTimelineTests: XCTestCase {
         XCTAssertGreaterThan(motion.frame(at: 3.300)!.latitude, next.latitude)
     }
 
-    func testSelfNearbyAndConvoyHaveOnePresentationPolicy() {
-        var tracks = Array(repeating: DriverMotionTimeline(), count: 3)
+    func testRemoteRosterBridgesFourSecondUpdatesAndStopsOnSourceTime() {
+        var roster = DriverMotionRoster()
+        let moving = ConvoyMemberPosition(uid: "driver", latitude: 57, longitude: 12,
+            updatedAt: epoch, headingDegrees: 0, speedMetersPerSecond: 10)
+        roster.update([moving], now: 0.2, wallNow: epoch.addingTimeInterval(0.2))
+        var previous = roster.rendered([moving], at: 3.7)[0]
+        for step in 75...90 {
+            let time = Double(step) / 20
+            XCTAssertTrue(roster.isAnimating(at: time))
+            let next = roster.rendered([moving], at: time)[0]
+            XCTAssertGreaterThan(next.latitude, previous.latitude)
+            previous = next
+        }
+        let end = roster.rendered([moving], at: 4.75)[0]
+        XCTAssertFalse(roster.isAnimating(at: 4.75))
+        XCTAssertEqual(end, roster.rendered([moving], at: 60)[0])
+        XCTAssertEqual(end.updatedAt, epoch)
+    }
+
+    func testRemoteGraceDoesNotReviveStalePacketsOrOverrideStops() {
+        var motion = DriverMotionTimeline(remote: true)
+        motion.update(point, recordedAt: epoch, sampleAge: 4, now: 4, speed: 10)
+        XCTAssertFalse(motion.isAnimating(at: 4))
+        XCTAssertEqual(point, motion.frame(at: 5))
+        motion.update(point, recordedAt: epoch.addingTimeInterval(5), sampleAge: 0, now: 5, speed: 10)
+        let stop = DriverMotionPoint(latitude: 57.00036, longitude: 12, bearing: 0)
+        motion.update(stop, recordedAt: epoch.addingTimeInterval(9), sampleAge: 0.2, now: 9.2, speed: 0)
+        XCTAssertEqual(stop, motion.frame(at: 9.5))
+        XCTAssertFalse(motion.isAnimating(at: 9.5))
+    }
+
+    func testSelfNearbyAndConvoyAgreeWithinNormalCadence() {
+        var tracks = [DriverMotionTimeline(), DriverMotionTimeline(remote: true), DriverMotionTimeline(remote: true)]
         for index in tracks.indices {
             tracks[index].update(point, recordedAt: epoch, sampleAge: 0.100, now: 0.100, speed: 20, course: 90)
         }
-        for step in 1...250 {
+        for step in 1...210 {
             let time = Double(step) / 60
             let frames = tracks.indices.map { index in tracks[index].frame(at: time) }
             XCTAssertEqual(frames[0], frames[1]); XCTAssertEqual(frames[0], frames[2])

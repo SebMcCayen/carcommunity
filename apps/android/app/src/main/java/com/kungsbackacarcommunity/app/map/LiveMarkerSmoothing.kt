@@ -220,7 +220,7 @@ class LiveMarkerSmoother(
         var acceptedRecordedAtMillis: Long?,
         var pendingLatitude: Double? = null,
         var pendingLongitude: Double? = null,
-        val motion: DriverMotionTimeline = DriverMotionTimeline(),
+        val motion: DriverMotionTimeline = DriverMotionTimeline(remote = true),
     )
 
     private val tracks = HashMap<String, Track>()

@@ -357,7 +357,10 @@ enum LiveIsoInstant {
 enum DriverMotionPolicy {
     static let presentationDelay: TimeInterval = 0.250
     static let correctionDuration: TimeInterval = 0.250
-    static let maximumPrediction: TimeInterval = 3.500
+    static let maximumSampleAge: TimeInterval = 3.500
+    // A three-second publication floor can skip a slightly early GPS tick.
+    // Allow a fourth second plus delivery jitter only for remote markers.
+    static let remotePrediction: TimeInterval = 4.500
     static let maximumVelocitySampleGap: TimeInterval = 5
     static let frameInterval: TimeInterval = 1.0 / 60
     static let maximumSpeedMetersPerSecond = 55.6
@@ -373,6 +376,12 @@ struct DriverMotionPoint: Equatable, Sendable {
 /// ordering; source age maps the fix into the viewer clock. Never persist or
 /// upload the output, and never invent movement beyond the bounded horizon.
 struct DriverMotionTimeline {
+    private let predictionLimit: TimeInterval
+
+    init(remote: Bool = false) {
+        predictionLimit = remote ? DriverMotionPolicy.remotePrediction : DriverMotionPolicy.maximumSampleAge
+    }
+
     private struct Sample {
         let point: DriverMotionPoint
         let sourceTime: TimeInterval
@@ -413,7 +422,7 @@ struct DriverMotionTimeline {
         } else { estimated = nil }
         let candidateSpeed = speed.flatMap { $0.isFinite && (0...DriverMotionPolicy.maximumSpeedMetersPerSecond).contains($0) ? $0 : nil }
             ?? estimated.flatMap { $0.isFinite && $0 <= DriverMotionPolicy.maximumSpeedMetersPerSecond ? $0 : nil } ?? 0
-        let acceptedSpeed = recordedAt != nil && (0...DriverMotionPolicy.maximumPrediction).contains(sampleAge) ? candidateSpeed : 0
+        let acceptedSpeed = recordedAt != nil && (0...DriverMotionPolicy.maximumSampleAge).contains(sampleAge) ? candidateSpeed : 0
         let acceptedCourse: Double?
         if let value = course, value.isFinite { acceptedCourse = Self.normalized(value) }
         else if let value = point.bearing, value.isFinite { acceptedCourse = Self.normalized(value) }
@@ -453,7 +462,7 @@ struct DriverMotionTimeline {
         let correcting = now - correctedAt < DriverMotionPolicy.correctionDuration
             && (latitudeOffset != 0 || longitudeOffset != 0 || bearingOffset != 0)
         return correcting || (latest.speed > 0 && latest.course != nil
-            && now < latest.sourceTime + DriverMotionPolicy.presentationDelay + DriverMotionPolicy.maximumPrediction)
+            && now < latest.sourceTime + DriverMotionPolicy.presentationDelay + predictionLimit)
     }
 
     private func target(at now: TimeInterval) -> DriverMotionPoint {
@@ -463,7 +472,7 @@ struct DriverMotionTimeline {
             let fraction = min(1, max(0, (displayTime - previous.sourceTime) / (latest.sourceTime - previous.sourceTime)))
             return Self.interpolate(previous.point, latest.point, fraction: fraction)
         }
-        let forecast = min(DriverMotionPolicy.maximumPrediction, max(0, displayTime - latest.sourceTime))
+        let forecast = min(predictionLimit, max(0, displayTime - latest.sourceTime))
         guard forecast > 0, latest.speed > 0, let course = latest.course else { return latest.point }
         return Self.destination(latest.point, course: course, meters: latest.speed * forecast)
     }

@@ -6,7 +6,10 @@ import kotlin.math.*
 object DriverMotionPolicy {
     const val PRESENTATION_DELAY_MS = 250L
     const val CORRECTION_MS = 250L
-    const val MAX_PREDICTION_MS = 3_500L
+    const val MAX_SAMPLE_AGE_MS = 3_500L
+    // A three-second publication floor can skip a slightly early GPS tick.
+    // Allow a fourth second plus delivery jitter only for remote markers.
+    const val REMOTE_PREDICTION_MS = 4_500L
     const val MAX_VELOCITY_SAMPLE_GAP_MS = 5_000L
     const val FRAME_INTERVAL_MS = 16L
     const val MAX_SPEED_MPS = 55.6
@@ -20,7 +23,10 @@ data class DriverMotionPoint(val latitude: Double, val longitude: Double, val be
  * viewer's timeline. A remote publisher's clock is never used as an animation
  * clock. Transport age remains real, rather than being hidden by a long glide.
  */
-class DriverMotionTimeline {
+class DriverMotionTimeline(remote: Boolean = false) {
+    private val predictionLimitMs =
+        if (remote) DriverMotionPolicy.REMOTE_PREDICTION_MS else DriverMotionPolicy.MAX_SAMPLE_AGE_MS
+
     private data class Sample(
         val point: DriverMotionPoint,
         val sourceTime: Long,
@@ -60,7 +66,7 @@ class DriverMotionTimeline {
         } else null
         val candidateSpeed = speedMps?.takeIf { it.isFinite() && it in 0.0..DriverMotionPolicy.MAX_SPEED_MPS }
             ?: estimated?.takeIf { it.isFinite() && it <= DriverMotionPolicy.MAX_SPEED_MPS } ?: 0.0
-        val speed = if (recordedAt != null && sampleAgeMs in 0L..DriverMotionPolicy.MAX_PREDICTION_MS) candidateSpeed else 0.0
+        val speed = if (recordedAt != null && sampleAgeMs in 0L..DriverMotionPolicy.MAX_SAMPLE_AGE_MS) candidateSpeed else 0.0
         val course = courseDegrees?.takeIf { it.isFinite() }?.let(::normalize)
             ?: if (before != null && estimated != null && estimated > 0.1) course(before.point, point) else null
         previous = before
@@ -92,7 +98,7 @@ class DriverMotionTimeline {
         val correcting = nowMs - correctedAt < DriverMotionPolicy.CORRECTION_MS &&
             (offsetLatitude != 0.0 || offsetLongitude != 0.0 || offsetBearing != 0.0)
         return correcting || (last.speed > 0.0 && last.course != null &&
-            nowMs < last.sourceTime + DriverMotionPolicy.PRESENTATION_DELAY_MS + DriverMotionPolicy.MAX_PREDICTION_MS)
+            nowMs < last.sourceTime + DriverMotionPolicy.PRESENTATION_DELAY_MS + predictionLimitMs)
     }
 
     private fun target(now: Long): DriverMotionPoint {
@@ -103,7 +109,7 @@ class DriverMotionTimeline {
             val fraction = ((displayTime - prior.sourceTime).toDouble() / (last.sourceTime - prior.sourceTime)).coerceIn(0.0, 1.0)
             return interpolate(prior.point, last.point, fraction)
         }
-        val forecastMs = (displayTime - last.sourceTime).coerceIn(0L, DriverMotionPolicy.MAX_PREDICTION_MS)
+        val forecastMs = (displayTime - last.sourceTime).coerceIn(0L, predictionLimitMs)
         val course = last.course ?: return last.point
         if (forecastMs == 0L || last.speed == 0.0) return last.point
         return destination(last.point, course, last.speed * forecastMs / 1_000.0)
