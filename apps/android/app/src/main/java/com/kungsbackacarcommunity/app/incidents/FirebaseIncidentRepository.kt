@@ -1,6 +1,11 @@
 package com.kungsbackacarcommunity.app.incidents
 
 import android.content.Context
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.MetadataChanges
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import com.google.firebase.FirebaseApp
 import com.google.firebase.functions.FirebaseFunctions
 import com.google.firebase.functions.FirebaseFunctionsException
@@ -25,6 +30,17 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 class FirebaseIncidentRepository private constructor(
     private val functions: FirebaseFunctions,
 ) : IncidentRepository {
+
+    override fun changes() = callbackFlow<Unit> {
+        val registration = FirebaseFirestore.getInstance().document("mapSignals/incidents")
+            .addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+                if (error != null) close() // periodic refresh is independent
+                if (doc != null && !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites() &&
+                    doc.getTimestamp("changedAt") != null
+                ) trySend(Unit)
+            }
+        awaitClose { registration.remove() }
+    }.conflate()
 
     override suspend fun report(type: IncidentType, location: LatLng, note: String?): Incident {
         val payload =

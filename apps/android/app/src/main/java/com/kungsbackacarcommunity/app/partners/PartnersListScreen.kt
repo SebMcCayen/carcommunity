@@ -140,12 +140,7 @@ private fun PartnersDirectoryContent(
     didFailLoadingMore: Boolean = false,
 ) {
     when (state) {
-        CompaniesState.Loading ->
-            Text(
-                text = stringResource(R.string.partners_loading),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        CompaniesState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
 
         CompaniesState.Error -> {
             Text(

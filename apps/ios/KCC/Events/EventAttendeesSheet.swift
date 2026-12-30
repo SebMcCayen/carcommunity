@@ -9,7 +9,7 @@ struct EventAttendeesSheet: View {
             Group {
                 switch coordinator.attendeesState {
                 case .idle, .loading:
-                    ProgressView("events.attendeesLoading")
+                    PagePlaceholder()
                 case .loaded(let attendees) where attendees.isEmpty:
                     message("events.attendeesEmpty")
                 case .loaded(let attendees):

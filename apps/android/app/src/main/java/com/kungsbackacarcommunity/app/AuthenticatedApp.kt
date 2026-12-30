@@ -248,6 +248,7 @@ import com.kungsbackacarcommunity.app.chatchannels.ConvoyChatRepository
 import com.kungsbackacarcommunity.app.dm.ChatRoute
 import com.kungsbackacarcommunity.app.dm.ConversationListRoute
 import com.kungsbackacarcommunity.app.dm.DmRepository
+import com.kungsbackacarcommunity.app.dm.DmConversationsState
 import com.kungsbackacarcommunity.app.dm.anyUnread as anyDmUnread
 import com.kungsbackacarcommunity.app.events.EventSummary
 import com.kungsbackacarcommunity.app.events.Events
@@ -1030,6 +1031,49 @@ fun AuthenticatedApp(
                 }
             val storedSubscription by subscriptionFlow.collectAsState(initial = null)
 
+            val pages = remember(uid, storedSubscription.effectiveTier, profile?.activeMember) { SessionPages() }
+            val sessionScope = androidx.compose.runtime.key(uid) { rememberCoroutineScope() }
+            val friendsRepository = remember(uid, friendsRepository, profile?.activeMember) {
+                friendsRepository?.let { SessionFriends(it, sessionScope) }
+            }
+            val blockingRepository = remember(uid, blockingRepository, friendsRepository) {
+                blockingRepository?.let { source ->
+                    object : BlockingRepository by source {
+                        override suspend fun block(targetUserId: String) {
+                            try { source.block(targetUserId) } finally { friendsRepository?.invalidate() }
+                        }
+                        override suspend fun unblock(targetUserId: String) {
+                            try { source.unblock(targetUserId) } finally { friendsRepository?.invalidate() }
+                        }
+                    }
+                }
+            }
+            val eventsRepository = remember(uid, eventsRepository, profile?.activeMember) {
+                eventsRepository?.let { source ->
+                    object : EventsRepository by source {
+                        private val published = source.observePublishedEvents().inSession(sessionScope, EventsListState.Loading)
+                        override fun observePublishedEvents(): Flow<EventsListState> =
+                            if (published.value is EventsListState.Error) source.observePublishedEvents() else published
+                    }
+                }
+            }
+            val billboardsRepository = remember(uid, billboardsRepository) {
+                billboardsRepository?.let { source ->
+                    object : BillboardsRepository by source {
+                        private val stream = source.observeActiveBillboards().inSession(sessionScope, BillboardsState.Loading)
+                        override fun observeActiveBillboards() = stream
+                    }
+                }
+            }
+            val dmRepository = remember(uid, dmRepository, profile?.activeMember) {
+                dmRepository?.let { source ->
+                    object : DmRepository by source {
+                        private val shared = source.observeConversations(uid).inSession(sessionScope, DmConversationsState.Loading, replayMillis = 0)
+                        override fun observeConversations(uid: String): Flow<DmConversationsState> =
+                            if (shared.value is DmConversationsState.Error) source.observeConversations(uid) else shared
+                    }
+                }
+            }
             // Selected bottom-nav tab (Map is the default home) and the
             // currently-open full-screen sub-route (null = show the tab).
             var selectedTab by rememberSaveable { mutableStateOf(ShellTab.DEFAULT) }
@@ -1391,7 +1435,7 @@ fun AuthenticatedApp(
             // hidden. The controller is the small API the sibling turn-by-turn
             // nav PR reuses (report at current location + nearby list).
             val incidentController =
-                remember(context) { IncidentReportController.createIfAvailable(context) }
+                remember(context, uid) { IncidentReportController.createIfAvailable(context) }
 
             // Nearby-public live-sharer discovery (live.listNearby). Built on the
             // existing live-location repository (null in a config-less/CI build →
@@ -2028,30 +2072,17 @@ fun AuthenticatedApp(
             // Reuse the same bounded owner stream for the profile's real car
             // cover, only while either surface is visible; no background read.
             val inGarageSection = selectedTab == ShellTab.Garage || route == ShellRoute.Profile
-            val garageState by
-                remember(garageRepository, uid, inGarageSection, garageReloadKey) {
-                    if (garageRepository != null && inGarageSection) {
-                        garageRepository.observeGarage(uid)
-                    } else {
-                        flowOf(GarageState.Loading)
-                    }
-                }
-                    .collectAsState(initial = GarageState.Loading)
-
-            // The user's cars for the "Start driving" picker.
-            // Observed ONLY while the chooser is open (one short-lived listener),
-            // separate from the Garage-tab stream above so opening the chooser from
-            // any tab shows the cars without navigating to the Garage. Degrades to a
-            // constant Loading (→ empty list) when closed or unwired.
-            val createChooserGarageState by
-                remember(garageRepository, uid, showCreateChooser) {
-                    if (garageRepository != null && showCreateChooser) {
-                        garageRepository.observeGarage(uid)
-                    } else {
-                        flowOf(GarageState.Loading)
-                    }
-                }
-                    .collectAsState(initial = GarageState.Loading)
+            val garageFlow = remember(uid, garageRepository, garageReloadKey) {
+                garageRepository?.observeGarage(uid)?.inSession(sessionScope, GarageState.Loading)
+            }
+            // Only observe while a vehicle surface is visible. The same StateFlow
+            // supplies the last snapshot synchronously to all three consumers.
+            val garageState = if (garageFlow != null && inGarageSection) {
+                garageFlow.collectAsState().value
+            } else GarageState.Loading
+            val createChooserGarageState = if (garageFlow != null && showCreateChooser) {
+                garageFlow.collectAsState().value
+            } else GarageState.Loading
             // Account-scoped ordering survives closing the chooser. Fetch it in
             // parallel with the garage, without delaying rows or image loading.
             val startDrivingVehicleOrder = remember(uid, garageRepository) {
@@ -2307,13 +2338,16 @@ fun AuthenticatedApp(
             // composition, so the navigation map reporting a new viewport must not
             // (and does not) recompose anything.
             //
-            // It changes WHERE the poll looks and nothing else. No extra pass, no
-            // shorter interval, no second caller: `incidents.listNearby` is
-            // rate-limited per user server-side, so the cadence stays exactly the
-            // 15 s keep-alive plus the camera-idle pulses below — and those pulses
-            // come from the SHELL camera, which is frozen while navigating, so
-            // driving adds no pulses at all.
+            // Camera and server pulses feed the same conflated channel. The
+            // 15-second sweep recovers from missed or disconnected signals.
             val navQueryViewport = remember { MutableStateFlow<MapQueryViewport?>(null) }
+            LaunchedEffect(selectedTab, incidentController, incidentsLayerEnabled, lifecycleOwner) {
+                val controller = incidentController ?: return@LaunchedEffect
+                if (selectedTab != ShellTab.Map || !incidentsLayerEnabled) return@LaunchedEffect
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    controller.listenForChanges { incidentRequeryTicks.trySend(Unit) }
+                }
+            }
             LaunchedEffect(selectedTab, incidentController, incidentsLayerEnabled, mapSurface) {
                 val controller = incidentController ?: return@LaunchedEffect
                 if (selectedTab != ShellTab.Map || !incidentsLayerEnabled) return@LaunchedEffect
@@ -4046,6 +4080,7 @@ fun AuthenticatedApp(
                 canShow = !isSharingUi && navDestination == null && !navSearchOpen && recordingState !is RecordingState.Recording,
             )
             CompositionLocalProvider(
+                LocalPages provides pages,
                 com.kungsbackacarcommunity.app.levels.LocalLevelProgress provides levelProgress,
                 com.kungsbackacarcommunity.app.levels.LocalLevelCelebration provides levelCelebration,
                 LocalShellMapMarkerTaps provides markerTaps,

@@ -14,7 +14,6 @@ import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import com.kungsbackacarcommunity.app.design.KccOutlinedButton as OutlinedButton
@@ -103,7 +102,7 @@ fun BlockingScreen(
             }
 
             when (state) {
-                BlockedUsersState.Loading -> item { CircularProgressIndicator() }
+                BlockedUsersState.Loading -> item { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 BlockedUsersState.Error ->
                     item {

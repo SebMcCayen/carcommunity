@@ -429,6 +429,26 @@ final class IncidentMapTests: XCTestCase {
     }
 
     @MainActor
+    func testRefreshDuringHazardUploadCannotRemoveCommittedMarker() async {
+        let reportGate = AsyncGate()
+        let listGate = AsyncGate()
+        let repository = FakeIncidentRepository(reportGate: reportGate, listGate: listGate)
+        let coordinator = IncidentMapCoordinator(
+            incidentRepository: repository, policeRepository: nil, currentUid: "me"
+        )
+        let surface = Self.surface()
+        let report = Task { await coordinator.report(.hazard, at: MapPoint(longitude: 12.07, latitude: 57.48)) }
+        await reportGate.waitUntilEntered()
+        let refresh = Task { await coordinator.refresh(surface: surface) }
+        await listGate.waitUntilEntered()
+        await reportGate.open()
+        await report.value
+        await listGate.open()
+        await refresh.value
+        XCTAssertEqual(coordinator.incidents.map(\.id), ["incident"])
+    }
+
+    @MainActor
     func testRefreshStartedDuringPoliceReportCannotDropReturnedPin() async {
         let reportGate = AsyncGate()
         let listGate = AsyncGate()
@@ -544,6 +564,22 @@ final class IncidentMapTests: XCTestCase {
         XCTAssertEqual(coordinator.policeReports.map(\.id), ["police"])
         XCTAssertTrue(surface.incidentMarkers.isEmpty)
         XCTAssertNil(coordinator.feedback)
+    }
+
+    @MainActor
+    func testServerSignalRefreshesBeforeNextPoll() async {
+        let repository = FakeIncidentRepository()
+        let coordinator = IncidentMapCoordinator(
+            incidentRepository: repository, policeRepository: nil, currentUid: "me", pollInterval: .seconds(60)
+        )
+        let surface = Self.surface()
+        coordinator.start(surface: surface, provider: StubLocationProvider(authorization: .whileInUse))
+        defer { coordinator.stop() }
+        await waitUntil { repository.listCalls > 0 }
+        repository.nearby = [Self.incident(id: "crash", type: .accident)]
+        repository.wake?.yield(())
+        await waitUntil { !surface.incidentMarkers.isEmpty }
+        XCTAssertEqual(coordinator.incidents.first?.id, "crash")
     }
 
     @MainActor
@@ -694,6 +730,8 @@ final class IncidentMapTests: XCTestCase {
 
     private final class FakeIncidentRepository: IncidentRepository, @unchecked Sendable {
         private let lock = NSLock()
+        var wake: AsyncStream<Void>.Continuation?
+        func changes() -> AsyncStream<Void> { AsyncStream { wake = $0 } }
         private(set) var reportCalls = 0
         private(set) var clearCalls = 0
         private(set) var listCalls = 0
@@ -701,8 +739,11 @@ final class IncidentMapTests: XCTestCase {
         var listDelay: Duration?
         private let reportGate: AsyncGate?
 
-        init(reportGate: AsyncGate? = nil) {
+        private let listGate: AsyncGate?
+
+        init(reportGate: AsyncGate? = nil, listGate: AsyncGate? = nil) {
             self.reportGate = reportGate
+            self.listGate = listGate
         }
 
         func report(type: IncidentType, at point: MapPoint, note: String?) async throws -> RoadIncident {
@@ -715,8 +756,10 @@ final class IncidentMapTests: XCTestCase {
 
         func listNearby(center: MapPoint, radiusMeters: Double) async throws -> [RoadIncident] {
             lock.withLock { listCalls += 1 }
+            let snapshot = nearby
+            if let listGate { await listGate.wait() }
             if let listDelay { try await Task.sleep(for: listDelay) }
-            return nearby
+            return snapshot
         }
         func remove(incidentId: String) async throws {}
         func confirm(incidentId: String) async throws -> IncidentConfirmation {

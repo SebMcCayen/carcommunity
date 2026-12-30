@@ -131,7 +131,7 @@ struct NotificationsInboxScreen: View {
 
     private var loadingState: some View {
         VStack(spacing: KccSpacing.s3) {
-            ProgressView()
+            PagePlaceholder()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

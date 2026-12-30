@@ -38,7 +38,7 @@ struct CrownHuntHomeScreen: View {
         if let coordinator {
             switch coordinator.state {
             case .loading:
-                CrownHuntMessageState(title: "crownHunt.screenTitle", message: "crownHunt.loading")
+                PagePlaceholder()
             case .empty(let seasonId):
                 NoStatsYetCard()
                 NavigationLink {

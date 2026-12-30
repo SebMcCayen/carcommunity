@@ -11,6 +11,22 @@ import org.junit.Test
 
 class FriendsCoordinatorTest {
 
+    @Test
+    fun `one session shares requests and invalidates on change`() = runTest {
+        val backend = FakeRepo()
+        val session = com.kungsbackacarcommunity.app.SessionFriends(backend, this)
+        repeat(3) { launch { session.list() } }
+        runCurrent()
+        session.list()
+        assertEquals(1, backend.listCalls)
+        session.remove("friend")
+        assertNull(session.preview())
+        session.list()
+        assertEquals(2, backend.listCalls)
+        val next = com.kungsbackacarcommunity.app.SessionFriends(backend, this)
+        assertNull(next.preview())
+    }
+
     private class FakeRepo : FriendsRepository {
         var listResult: FriendsResult =
             FriendsResult.Loaded(FriendsData(emptyList(), emptyList(), emptyList()))

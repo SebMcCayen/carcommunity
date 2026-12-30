@@ -42,6 +42,7 @@ final class EventDetailCoordinator {
     private let repository: EventsRepository
     private let eventChatRepository: EventChatRepository?
     private let groupDriveRepository: GroupDriveRepository?
+    let preview: EventSummary?
     let eventId: String
     /// The signed-in user's uid, resolved once at construction. Nil (no
     /// session) hides the RSVP affordance — there is no owner document to
@@ -100,11 +101,13 @@ final class EventDetailCoordinator {
     init(
         repository: EventsRepository,
         eventId: String,
+        preview: EventSummary? = nil,
         eventChatRepository: EventChatRepository? = nil,
         groupDriveRepository: GroupDriveRepository? = nil,
         locationProvider: (any LocationProvider)? = nil,
         passesMemberGate: Bool = MemberGating.allows(isActiveMember: false)
     ) {
+        self.preview = preview
         self.repository = repository
         self.eventId = eventId
         self.uid = repository.currentUserId()

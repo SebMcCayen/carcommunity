@@ -26,4 +26,7 @@ interface MemberProfileRepository {
      * [MemberBadges.Unavailable] instead of failing the whole load.
      */
     suspend fun loadMemberProfile(targetUid: String): MemberProfileResult
+
+    suspend fun loadProgressively(targetUid: String, onHeader: (MemberProfile) -> Unit): MemberProfileResult =
+        loadMemberProfile(targetUid)
 }

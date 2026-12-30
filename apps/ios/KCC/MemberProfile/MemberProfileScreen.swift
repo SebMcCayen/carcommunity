@@ -75,7 +75,12 @@ struct MemberProfileScreen: View {
     private var content: some View {
         switch coordinator.state {
         case .loading:
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let header = coordinator.header {
+                ScrollView {
+                    MemberProfileHeader(profile: header, avatarURL: nil)
+                        .padding(KccSpacing.s4)
+                }
+            } else { PagePlaceholder() }
         case .blocked:
             notice("memberProfile.blocked") {
                 if coordinator.canModerate {

@@ -64,7 +64,7 @@ struct EventChatScreen: View {
     private var messageArea: some View {
         switch coordinator.messagesState {
         case .loading:
-            ProgressView()
+            PagePlaceholder()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed:
             VStack(spacing: KccSpacing.s3) {

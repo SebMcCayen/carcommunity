@@ -1,6 +1,7 @@
 package com.kungsbackacarcommunity.app.billboards
 
 import androidx.compose.runtime.Composable
+import com.kungsbackacarcommunity.app.immediate
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -27,7 +28,7 @@ fun BillboardsRoute(
     val scope = rememberCoroutineScope()
     val state by
         remember(repository) { repository.observeActiveBillboards() }
-            .collectAsState(initial = BillboardsState.Loading)
+            .immediate(initial = BillboardsState.Loading)
 
     BillboardsScreen(
         state = state,

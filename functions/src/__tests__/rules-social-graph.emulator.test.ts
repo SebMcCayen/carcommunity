@@ -1065,6 +1065,26 @@ describe('Firestore rules – incidents', () => {
     });
   });
 
+  it('limits map wakeups to a single read-only signal for active accounts', async () => {
+    const uid = 'map-wake-reader';
+    const member = testEnv.authenticatedContext(uid, { activeMember: true }).firestore();
+    const guest = testEnv.unauthenticatedContext().firestore();
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'users', uid), { suspended: false, deleted: false });
+      await setDoc(doc(db, 'mapSignals', 'incidents'), { changedAt: Timestamp.now() });
+    });
+    const signal = doc(member, 'mapSignals', 'incidents');
+    await assertSucceeds(getDoc(signal));
+    await assertFails(getDoc(doc(guest, 'mapSignals', 'incidents')));
+    await assertFails(getDocs(collection(member, 'mapSignals')));
+    await assertFails(setDoc(signal, { changedAt: Timestamp.now() }));
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users', uid), { suspended: true });
+    });
+    await assertFails(getDoc(signal));
+  });
+
   it('keeps Trafikverket sync metadata backend-only', async () => {
     const db = testEnv.authenticatedContext(OTHER, { activeMember: true }).firestore();
     await assertFails(getDoc(doc(db, 'incidentSyncMetadata', 'trafikverket')));

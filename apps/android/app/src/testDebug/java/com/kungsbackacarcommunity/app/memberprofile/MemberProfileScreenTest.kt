@@ -271,11 +271,12 @@ class MemberProfileScreenTest {
     }
 
     @Test
-    fun aMemberWithNoPointsRendersZeroAndNoWalletHidesMemberSince() {
+    fun unknownBalanceIsHiddenAndConfirmedZeroIsDisplayed() {
+        val balance = mutableStateOf<Long?>(null)
         composeTestRule.setContent {
             KccTheme {
                 MemberProfileScreen(
-                    state = loaded(pointsBalance = null, createdAtMillis = null),
+                    state = loaded(pointsBalance = balance.value, createdAtMillis = null),
                     onRetry = {},
                     onBlock = {},
                     friendState = MemberFriendState(relationship = FriendRelationship.None),
@@ -283,7 +284,9 @@ class MemberProfileScreenTest {
             }
         }
 
-        // Null balance degrades to a "0" headline.
+        composeTestRule.onNodeWithText("0").assertDoesNotExist()
+        composeTestRule.onNodeWithText(str(R.string.profile_pointsTitle)).assertDoesNotExist()
+        composeTestRule.runOnIdle { balance.value = 0L }
         composeTestRule.onNodeWithText(str(R.string.profile_pointsTitle)).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("0").assertIsDisplayed()
         // No join date → no "Member since" row at all (not an empty one).

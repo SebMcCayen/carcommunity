@@ -44,7 +44,7 @@ struct ConvoyCreateScreen: View {
     @ViewBuilder
     private var availabilitySection: some View {
         switch coordinator.availability {
-        case .loading: ProgressView().frame(maxWidth: .infinity)
+        case .loading: PagePlaceholder().frame(maxWidth: .infinity)
         case .ready(let hasActiveConvoy):
             if hasActiveConvoy { Text("convoy.alreadyInConvoyCreateHint").foregroundStyle(KccTheme.secondary).kccContentCard() }
         case .unavailable:

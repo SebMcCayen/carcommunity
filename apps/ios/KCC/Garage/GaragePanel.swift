@@ -49,7 +49,8 @@ struct GaragePanel: View {
         .foregroundStyle(KccTheme.text)
         .background(KccTheme.page)
         .accessibilityIdentifier("garage.screen")
-        .task { coordinator.start() }
+        .onAppear { coordinator.appear() }
+        .onDisappear { coordinator.pause() }
         .sheet(isPresented: $isAddPresented) {
             VehicleFormSheet(coordinator: coordinator, vehicle: nil)
         }
@@ -69,9 +70,7 @@ struct GaragePanel: View {
     private var content: some View {
         switch coordinator.state {
         case .loading:
-            Text("garage.loading")
-                .font(.body)
-                .foregroundStyle(.secondary)
+            PagePlaceholder()
         case .unavailable:
             // The config-less build. There is no dedicated "unavailable" key
             // in the garage contract strings (Android has no such state), so

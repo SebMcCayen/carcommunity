@@ -104,7 +104,7 @@ struct ConversationsScreen: View {
             switch coordinator.state {
             case .loading:
                 VStack(spacing: KccSpacing.s3) {
-                    ProgressView()
+                    PagePlaceholder()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .error:
@@ -227,7 +227,7 @@ struct NewDialogueSheet: View {
     private var content: some View {
         switch coordinator.state {
         case .loading:
-            ProgressView()
+            PagePlaceholder()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .error:
             ScrollView {

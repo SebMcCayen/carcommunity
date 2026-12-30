@@ -7,7 +7,6 @@ final class FirebaseDriveHistoryRepository: DriveHistoryRepository, @unchecked S
     private let functions: KccFunctionsClient
     private let storage: Storage
     private let session: URLSession
-    private let cache = RouteCache()
 
     private init(functions: KccFunctionsClient, storage: Storage, session: URLSession = .shared) {
         self.functions = functions
@@ -44,14 +43,13 @@ final class FirebaseDriveHistoryRepository: DriveHistoryRepository, @unchecked S
     func deleteDrive(rideId: String) async throws {
         do {
             _ = try await functions.call("drives-delete", payload: ["rideId": rideId])
-            await cache.remove(rideId)
         } catch let error as KccFunctionsError {
             throw DriveHistoryError.callable(error.code)
         }
     }
 
     func loadRoute(rideId: String) async throws -> DriveRouteReplayState {
-        if let points = await cache.value(rideId) { return .ready(points) }
+        // Each reopen rechecks ownership, deletion and current tier on the server.
         do {
             guard let response = try await functions.call(
                 "drives-routeUrl", payload: ["rideId": rideId]
@@ -66,7 +64,6 @@ final class FirebaseDriveHistoryRepository: DriveHistoryRepository, @unchecked S
                   size.int64Value <= 16 * 1_024 * 1_024 else { return .unavailable }
             let data = try Data(contentsOf: temporaryURL, options: .mappedIfSafe)
             guard let points = DriveRouteCodec.decode(data) else { return .unavailable }
-            await cache.insert(points, for: rideId)
             return .ready(points)
         } catch is CancellationError {
             // A disappearing/replaced detail task is not evidence that the
@@ -93,13 +90,6 @@ final class FirebaseDriveHistoryRepository: DriveHistoryRepository, @unchecked S
         }
         return FirebaseDriveHistoryRepository(functions: functions, storage: storage)
     }
-}
-
-private actor RouteCache {
-    private var values: [String: [DriveRoutePoint]] = [:]
-    func value(_ rideId: String) -> [DriveRoutePoint]? { values[rideId] }
-    func insert(_ points: [DriveRoutePoint], for rideId: String) { values[rideId] = points }
-    func remove(_ rideId: String) { values[rideId] = nil }
 }
 
 extension DriveRouteCodec {

@@ -161,7 +161,7 @@ fun EventShareSheet(
                         modifier = Modifier.fillMaxWidth().padding(vertical = KccSpacing.s4),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator()
+                        com.kungsbackacarcommunity.app.PagePlaceholder()
                     }
 
                 EventShareState.Error ->

@@ -17,7 +17,7 @@ struct PrivacySettingsScreen: View {
     private var content: some View {
         switch coordinator.state {
         case .loading:
-            ProgressView()
+            PagePlaceholder()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unavailable:
             unavailable

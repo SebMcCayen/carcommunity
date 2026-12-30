@@ -89,8 +89,8 @@ sealed interface MemberProfileResult {
          * The member's Kronpoäng BALANCE — the public headline number from
          * `pointsLedger/{uid}.balance` (readable by any authenticated user; the
          * per-transaction `entries` behind it stay owner-only). Null when the
-         * member has no wallet yet or the read failed — either way the profile
-         * renders "0 p", a member with no points genuinely having none. NOT the
+         * member has no wallet yet or the read failed — hide unknown values.
+         * NOT the
          * ledger: no entries, no history, no tap-through — those are the owner's.
          */
         val pointsBalance: Long? = null,
@@ -129,9 +129,10 @@ sealed interface MemberProfileState {
         val badges: MemberBadges,
         /**
          * The member's public Kronpoäng balance (see
-         * [MemberProfileResult.Loaded.pointsBalance]). Null renders as "0 p".
+         * [MemberProfileResult.Loaded.pointsBalance]). Null is hidden.
          */
         val pointsBalance: Long? = null,
+        val loadingSections: Boolean = false,
     ) : MemberProfileState
 }
 

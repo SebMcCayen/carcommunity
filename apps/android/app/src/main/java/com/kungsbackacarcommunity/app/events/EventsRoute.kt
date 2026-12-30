@@ -1,6 +1,7 @@
 package com.kungsbackacarcommunity.app.events
 
 import androidx.activity.compose.BackHandler
+import com.kungsbackacarcommunity.app.immediate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -126,6 +127,8 @@ fun EventsRoute(
     liveProfileRepository: LiveProfileRepository = LiveProfileRepository.EMPTY,
 ) {
     val scope = rememberCoroutineScope()
+    val pages = com.kungsbackacarcommunity.app.LocalPages.current
+    var tapped by remember(uid) { mutableStateOf<EventSummary?>(null) }
     var selectedEventId by rememberSaveable { mutableStateOf<String?>(null) }
     var showChat by rememberSaveable { mutableStateOf(false) }
     var showGroupDrive by rememberSaveable { mutableStateOf(false) }
@@ -136,12 +139,12 @@ fun EventsRoute(
     var showEdit by rememberSaveable { mutableStateOf(false) }
     // Upcoming vs past. Saveable so a rotation does not silently drop the user
     // back onto the upcoming tab while they are reading the archive.
-    var listTab by rememberSaveable { mutableStateOf(EventsListTab.UPCOMING) }
+    var listTab by rememberSaveable { mutableStateOf(pages?.eventsTab ?: EventsListTab.UPCOMING) }
     // Bumped by the "try again" affordance to re-subscribe the observe flows.
     var reloadKey by rememberSaveable { mutableStateOf(0) }
     // Selected distance band for the list filter. Saveable so a rotation keeps the
     // viewer's chosen radius instead of snapping back to "All".
-    var distanceBand by rememberSaveable { mutableStateOf(DistanceBand.ALL) }
+    var distanceBand by rememberSaveable { mutableStateOf(pages?.distance ?: DistanceBand.ALL) }
 
     // Seed the detail view from a deep link (event-reminder push) exactly once,
     // then have the shell clear its pending id so the same tap can't re-open the
@@ -239,14 +242,22 @@ fun EventsRoute(
         // One tab is subscribed at a time: `remember(listTab, ...)` tears the
         // previous listener down when the tab flips, so browsing the archive
         // does not leave the upcoming query attached (and vice versa).
-        val listState by
+        val rows =
             remember(repository, reloadKey, listTab) {
                 when (listTab) {
                     EventsListTab.UPCOMING -> repository.observePublishedEvents()
                     EventsListTab.PAST -> repository.observePastEvents()
                 }
             }
-                .collectAsState(initial = EventsListState.Loading)
+        val preview = if (listTab == EventsListTab.UPCOMING) pages?.upcoming else pages?.archive
+        val latest by rows.immediate(EventsListState.Loading)
+        val waiting = latest == EventsListState.Loading
+        val temporaryFailure = latest.isTemporaryFailure()
+        val fallback = if (waiting || temporaryFailure) preview?.read() else null
+        val listState = fallback ?: latest
+        LaunchedEffect(preview, latest) {
+            if (!waiting && !temporaryFailure) preview?.replace(latest as? EventsListState.Loaded)
+        }
 
         // Auto-file a STRUCTURAL list failure. Gated twice on purpose:
         //  - EventsErrorReporting.shouldReport ignores offline/transient codes,
@@ -291,15 +302,19 @@ fun EventsRoute(
 
         EventsListScreen(
             state = listState,
-            onOpenEvent = { selectedEventId = it },
+            refreshFailed = temporaryFailure && fallback != null,
+            onOpenEvent = { id ->
+                tapped = (listState as? EventsListState.Loaded)?.events?.firstOrNull { it.id == id }
+                selectedEventId = id
+            },
             tab = listTab,
-            onSelectTab = { listTab = it },
+            onSelectTab = { listTab = it; pages?.eventsTab = it },
             onRetry = { reloadKey++ },
             onBack = onBack,
             onCreateEvent = { showCreate = true },
             userLocation = userLocation,
             distanceBand = distanceBand,
-            onSelectDistanceBand = { distanceBand = it },
+            onSelectDistanceBand = { distanceBand = it; pages?.distance = it },
         )
         return
     }
@@ -706,6 +721,7 @@ fun EventsRoute(
         onUpgrade = onUpgrade,
         rsvpStatus = rsvpStatus,
         isLoading = eventLoading,
+        preview = tapped?.takeIf { eventLoading && it.id == selected },
         onRsvp = { answer ->
             rsvpCoordinator?.let { c -> scope.launch { c.submit(selected, uid, answer) } }
         },
@@ -771,3 +787,6 @@ private suspend fun blockedUids(
         emptySet()
     }
 }
+
+private fun EventsListState.isTemporaryFailure(): Boolean =
+    this is EventsListState.Error && (code == "UNAVAILABLE" || code == "DEADLINE_EXCEEDED")

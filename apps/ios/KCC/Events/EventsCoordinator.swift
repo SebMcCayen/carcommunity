@@ -44,6 +44,8 @@ final class EventsCoordinator {
     nonisolated(unsafe) private var tierSubscription: Task<Void, Never>?
 
     private(set) var state: EventsListUiState = .loading
+    private(set) var refreshFailed = false
+    private var lastListAt: ContinuousClock.Instant?
     private(set) var isPaidSubscriber = false
     private(set) var mapEvents: [EventSummary] = []
     @ObservationIgnored
@@ -92,6 +94,8 @@ final class EventsCoordinator {
         pinExpiry?.cancel(); pinExpiry = nil
         mapEvents = []
         isPaidSubscriber = false
+        lastListAt = nil
+        refreshFailed = false
         state = .loading
     }
 
@@ -124,7 +128,8 @@ final class EventsCoordinator {
 
     private func subscribe() {
         subscription?.cancel()
-        state = .loading
+        if !refreshFailed { state = .loading }
+        refreshFailed = false
         refreshMapPins()
         // The stream is created HERE, not inside the task, so the listener is
         // attached synchronously — reload() has re-subscribed by the time it
@@ -149,9 +154,13 @@ final class EventsCoordinator {
     /// from the same repository). A fresh coordinator per push, like
     /// Android's per-selection observation keys.
     func makeDetailCoordinator(eventId: String) -> EventDetailCoordinator {
-        EventDetailCoordinator(
+        let preview: EventSummary?
+        if case .loaded(let rows) = state { preview = rows.first { $0.id == eventId } }
+        else { preview = nil }
+        return EventDetailCoordinator(
             repository: repository,
             eventId: eventId,
+            preview: preview,
             eventChatRepository: eventChatRepository,
             groupDriveRepository: groupDriveRepository,
             locationProvider: locationProvider
@@ -187,8 +196,17 @@ final class EventsCoordinator {
     private func apply(_ snapshot: EventsListSnapshot) {
         switch snapshot {
         case .failed(let code):
-            state = .failed(code: code)
+            if (code == "UNAVAILABLE" || code == "DEADLINE_EXCEEDED"),
+               case .loaded = state, let lastListAt, lastListAt.duration(to: .now) < .seconds(60) {
+                refreshFailed = true
+            } else {
+                lastListAt = nil
+                refreshFailed = false
+                state = .failed(code: code)
+            }
         case .loaded(let events):
+            refreshFailed = false
+            lastListAt = .now
             state = events.isEmpty ? .empty : .loaded(events)
         }
         refreshMapPins()

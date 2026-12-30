@@ -54,7 +54,7 @@ struct FriendsScreen: View {
                 case .loading:
                     Section {
                         HStack(spacing: KccSpacing.s3) {
-                            ProgressView()
+                            PagePlaceholder()
                             Text("friends.listTitle")
                                 .foregroundStyle(.secondary)
                         }

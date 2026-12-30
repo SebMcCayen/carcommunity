@@ -91,6 +91,7 @@
  * so the client can say WHY rather than showing a generic failure.
  */
 
+import { wakeMap } from './wake';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { onCall } from '../access/callable';
 import { logger } from 'firebase-functions';
@@ -464,6 +465,7 @@ export const reportCleared = onCall(
         // makes removal immediate.
         update.expiresAt = Timestamp.fromDate(txNow);
       }
+      wakeMap(tx);
       tx.update(ref, update);
 
       return {

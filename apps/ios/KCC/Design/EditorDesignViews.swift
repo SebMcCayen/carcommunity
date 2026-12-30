@@ -53,3 +53,20 @@ struct EditorSubmitLabel: View {
         .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
     }
 }
+
+/// A quiet reserved area for an unknown result. No animated shimmer, fake rows
+/// or focusable controls. Existing content takes precedence during refresh.
+struct PagePlaceholder: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: KccSpacing.s3) {
+            RoundedRectangle(cornerRadius: 6).frame(maxWidth: 168).frame(height: 16)
+            RoundedRectangle(cornerRadius: 6).frame(height: 12)
+            RoundedRectangle(cornerRadius: 6).frame(maxWidth: 240).frame(height: 12)
+        }
+        .foregroundStyle(KccTheme.secondary.opacity(0.14))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(KccSpacing.s4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("auth.loading"))
+    }
+}

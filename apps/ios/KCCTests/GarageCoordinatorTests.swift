@@ -513,6 +513,37 @@ final class GarageCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testChooserDoesNotStopTheVisibleGarageListener() {
+        let repository = FakeVehiclesRepository()
+        let coordinator = GarageCoordinator(repository: repository, uid: Self.uid)
+        coordinator.appear()
+        coordinator.appear()
+        coordinator.pause()
+        coordinator.start()
+        XCTAssertEqual(repository.subscribeCount, 1)
+        coordinator.pause()
+        coordinator.appear()
+        XCTAssertEqual(repository.subscribeCount, 2)
+        coordinator.pause()
+    }
+
+    @MainActor
+    func testReopeningGarageShowsLastSnapshotWhileReconnecting() async {
+        let repository = FakeVehiclesRepository()
+        let vehicles = [Self.vehicle("a")]
+        repository.script([.loaded(vehicles)])
+        let coordinator = GarageCoordinator(repository: repository, uid: Self.uid)
+        coordinator.start()
+        await wait { coordinator.state == .loaded(vehicles) }
+        coordinator.pause()
+        repository.script([])
+        coordinator.start()
+        XCTAssertEqual(repository.subscribeCount, 2)
+        XCTAssertEqual(coordinator.state, .loaded(vehicles))
+        coordinator.pause()
+    }
+
+    @MainActor
     func testReloadReturnsToLoadingAndResubscribes() async {
         let repository = FakeVehiclesRepository()
         repository.script([.failed(code: "UNAVAILABLE")])

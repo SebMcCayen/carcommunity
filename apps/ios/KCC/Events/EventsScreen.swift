@@ -83,9 +83,7 @@ struct EventsScreen: View {
 
     private var loadingState: some View {
         VStack(spacing: KccSpacing.s3) {
-            ProgressView()
-            Text("events.loading")
-                .foregroundStyle(.secondary)
+            PagePlaceholder()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -121,6 +119,10 @@ struct EventsScreen: View {
 
     private func list(_ events: [EventSummary]) -> some View {
         List {
+            if coordinator?.refreshFailed == true {
+                Text("events.error").foregroundStyle(KccTheme.error)
+                Button("events.retry") { coordinator?.reload() }
+            }
             Section {
                 ForEach(events) { event in
                     NavigationLink(value: EventDetailRoute(eventId: event.id)) {

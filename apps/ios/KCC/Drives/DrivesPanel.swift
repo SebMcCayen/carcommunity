@@ -53,6 +53,7 @@ struct DrivesPanel: View {
         .kccReadingSurface(pageBackground: true)
         .tint(KccTheme.driver)
         .task { await coordinator.load() }
+        .onDisappear { coordinator.pause() }
         .sheet(item: $selectedDrive) { drive in
             SavedDriveDetailScreen(
                 coordinator: coordinator,
@@ -121,7 +122,7 @@ struct DrivesPanel: View {
 
     @ViewBuilder private var historyContent: some View {
         switch coordinator.state {
-        case .loading: ProgressView("savedDrives.loading")
+        case .loading: PagePlaceholder()
         case .unavailable: SettingsStateCard(title: "shell.moreDrives", message: "savedDrives.error", symbol: "car")
         case .failed:
             SettingsStateCard(title: "shell.moreDrives", message: "savedDrives.error", symbol: "exclamationmark.circle",

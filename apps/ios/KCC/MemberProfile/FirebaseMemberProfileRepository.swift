@@ -13,6 +13,10 @@ final class FirebaseMemberProfileRepository: MemberProfileRepository, @unchecked
     }
 
     func load(targetUid: String) async -> MemberProfileResult {
+        await loadProgressively(targetUid: targetUid) { _ in }
+    }
+
+    func loadProgressively(targetUid: String, onHeader: @MainActor @Sendable (MemberProfile) -> Void) async -> MemberProfileResult {
         let uid = targetUid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !uid.isEmpty else { return .notFound }
         do {
@@ -21,6 +25,7 @@ final class FirebaseMemberProfileRepository: MemberProfileRepository, @unchecked
             map["createdAt"] = (document.get("createdAt") as? Timestamp)?.dateValue()
             guard let profile = MemberProfile.fromMap(uid: uid, map: map) else { return .notFound }
 
+            await onHeader(profile)
             async let vehicles = loadVehicles(uid: uid)
             async let badges = loadBadges(uid: uid)
             return await .loaded(MemberProfileContent(

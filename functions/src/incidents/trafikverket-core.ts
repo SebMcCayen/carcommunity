@@ -51,6 +51,7 @@ export const IMPORT_PERSISTENT_EXPIRES_AT_MS = Date.UTC(2100, 0, 1);
  * mass-delete.
  */
 export type TrafikverketReconciliationSkipReason =
+  | 'changes-only'
   | 'invalid-response-shape'
   | 'empty-response'
   | 'query-limit-reached'
@@ -73,16 +74,19 @@ export interface TrafikverketResponseInspection {
 export function buildTrafikverketRequestBody(
   authenticationKey: string,
   limit: number = TRAFIKVERKET_QUERY_LIMIT,
+  changedSince?: Date,
 ): string {
   return [
     '<REQUEST>',
     `<LOGIN authenticationkey="${escapeXml(authenticationKey)}" />`,
     // namespace + schemaversion 1.6 are REQUIRED for Situation objects — without
     // them the API errors and imports nothing. The FILTER element is mandatory
-    // but MUST stay empty: any Deviation.ManagedCause filter wrongly drops most
+    // and must not filter by cause: any Deviation.ManagedCause filter wrongly drops most
     // real incidents (lane/road closures, speed restrictions carry ManagedCause=None).
     `<QUERY objecttype="Situation" namespace="road.trafficinfo" schemaversion="1.6" limit="${limit}">`,
-    '<FILTER></FILTER>',
+    changedSince
+      ? `<FILTER><GT name="ModifiedTime" value="${changedSince.toISOString()}" /></FILTER>`
+      : '<FILTER></FILTER>',
     '<INCLUDE>Deviation.Id</INCLUDE>',
     // MessageCodeValue is the stable English machine code used for classification.
     '<INCLUDE>Deviation.MessageCodeValue</INCLUDE>',

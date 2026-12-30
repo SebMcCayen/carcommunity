@@ -35,6 +35,7 @@ struct ClubsScreen: View {
             }
         }
         .refreshable { await coordinator?.reload() }
+        .onDisappear { coordinator?.leavePage() }
         .sheet(isPresented: $showsCreate) {
             if let coordinator { ClubCreateSheet(coordinator: coordinator) }
         }
@@ -59,7 +60,7 @@ struct ClubsScreen: View {
             Text("clubs.error").foregroundStyle(KccTheme.error)
             Button("clubs.retry") { Task { await coordinator.retry() } }.frame(minHeight: 48)
         }
-        if coordinator.loading { ProgressView("clubs.loading") }
+
         Picker("clubs.title", selection: Binding(
             get: { coordinator.selectedTab }, set: { coordinator.selectTab($0) }
         )) {
@@ -69,6 +70,7 @@ struct ClubsScreen: View {
         .pickerStyle(.segmented)
         .accessibilityIdentifier("clubs.tabs")
         if coordinator.selectedTab == .myClub {
+            if coordinator.loading && coordinator.state == nil { PagePlaceholder() }
             if let state = coordinator.state {
                 if let club = state.club {
                     ClubPresentation(club: club)
@@ -110,7 +112,7 @@ struct ClubsScreen: View {
                 }
             }
         } else if coordinator.openingClub {
-            ProgressView("clubs.loading")
+            PagePlaceholder()
         } else if let club = coordinator.selectedClub {
             Button { coordinator.closeDetail() } label: { Label("clubs.back", systemImage: "chevron.backward") }
                 .frame(minHeight: 48)
@@ -124,6 +126,7 @@ struct ClubsScreen: View {
             Text("clubs.readOnly").font(.footnote).foregroundStyle(KccTheme.secondary)
         } else {
             Text("clubs.directory").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            if coordinator.loading && coordinator.clubs.isEmpty { PagePlaceholder() }
             if !coordinator.loading && !coordinator.failed && coordinator.otherClubs.isEmpty && coordinator.nextCursor == nil {
                 Text("clubs.empty")
             }

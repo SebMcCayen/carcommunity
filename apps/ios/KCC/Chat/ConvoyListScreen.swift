@@ -30,7 +30,7 @@ struct ConvoyListScreen: View {
         if let coordinator {
             switch coordinator.state {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                PagePlaceholder().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .empty:
                 message("chatHub.convoysEmpty")
             case .failed:

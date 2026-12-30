@@ -149,18 +149,25 @@ final class LeaderboardCoordinator {
         return categories.first { $0.category == selectedCategory }
     }
 
-    /// The "try again" affordance — tears the current listener down, returns to
-    /// ``LeaderboardUiState/loading``, and re-subscribes the current scope from
-    /// scratch. No-op when unavailable.
+    /// Reconnect while keeping a recent snapshot of this scope visible.
     func reload() {
         guard repository != nil else { return }
         subscribe()
     }
 
+    func pause() {
+        subscription?.cancel()
+        subscription = nil
+    }
+
+    private var previews: [LeaderboardScope: (ContinuousClock.Instant, LeaderboardUiState)] = [:]
+
     private func subscribe() {
         guard let repository else { return }
         subscription?.cancel()
-        state = .loading
+        if let (at, saved) = previews[scope], at.duration(to: .now) < .seconds(60) {
+            state = saved
+        } else { state = .loading }
         // Retry FAILED avatar resolutions on the explicit reload / scope
         // switch (the retry affordance); successful URLs stay cached, and
         // paths still IN FLIGHT stay attempted so a quick reload never starts
@@ -178,6 +185,9 @@ final class LeaderboardCoordinator {
             for await snapshot in stream {
                 guard !Task.isCancelled, let self else { return }
                 self.apply(snapshot)
+                if case .loaded = self.state {
+                    self.previews[self.scope] = (.now, self.state)
+                } else { self.previews[self.scope] = nil }
             }
         }
     }

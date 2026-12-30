@@ -12,6 +12,7 @@ final class PointsCoordinator {
     @ObservationIgnored
     nonisolated(unsafe) private var entriesTask: Task<Void, Never>?
 
+    var selectedFilter: PointsHistoryFilter = .all
     private(set) var balance: Int64?
     private(set) var entriesState: PointsEntriesUiState
 
@@ -28,7 +29,14 @@ final class PointsCoordinator {
 
     func start() {
         guard balanceTask == nil, entriesTask == nil else { return }
-        subscribe()
+        subscribe(resuming: true)
+    }
+
+    func pause() {
+        balanceTask?.cancel()
+        entriesTask?.cancel()
+        balanceTask = nil
+        entriesTask = nil
     }
 
     func reload() {
@@ -41,14 +49,14 @@ final class PointsCoordinator {
         return Points.recentEarnings(entries)
     }
 
-    private func subscribe() {
+    private func subscribe(resuming: Bool = false) {
         balanceTask?.cancel()
         entriesTask?.cancel()
         guard let repository, let uid else {
             entriesState = .unavailable
             return
         }
-        entriesState = .loading
+        if !resuming { entriesState = .loading }
         let balanceStream = repository.observeBalance(uid: uid)
         balanceTask = Task { [weak self] in
             for await balance in balanceStream {

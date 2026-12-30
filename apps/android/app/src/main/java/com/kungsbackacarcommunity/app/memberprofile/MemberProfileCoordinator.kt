@@ -43,7 +43,9 @@ class MemberProfileCoordinator(
                 return
             }
             _state.value =
-                when (val result = repository.loadMemberProfile(targetUid)) {
+                when (val result = repository.loadProgressively(targetUid) { profile ->
+                    _state.value = MemberProfileState.Loaded(profile, emptyList(), MemberBadges.Unknown, loadingSections = true)
+                }) {
                     is MemberProfileResult.Loaded ->
                         MemberProfileState.Loaded(
                             result.profile,

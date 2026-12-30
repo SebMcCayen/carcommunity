@@ -97,9 +97,24 @@ final class PartnersCoordinator {
         companyOffersTask?.cancel()
     }
 
+    var section: PartnersSection = .directory
+    private var previewAt: ContinuousClock.Instant?
+
+    // Keep only company cards, never membership, saved IDs, details or codes.
+    func pause() {
+        let rows = liveCompanies
+        let keep = hasLoadedCompaniesSnapshot && !rows.isEmpty
+        stop()
+        if keep { previewAt = .now; state = .loaded(rows) }
+    }
+
     func start() {
         guard !isRunning, let repository, uid != nil
         else { return }
+        if let previewAt, previewAt.duration(to: .now) >= .seconds(300) {
+            self.previewAt = nil
+            state = .loading
+        }
         isRunning = true
         subscribeCompanies(repository)
         subscribeOffers(repository)
@@ -108,6 +123,7 @@ final class PartnersCoordinator {
     }
 
     func stop() {
+        previewAt = nil
         isRunning = false
         paginationGeneration += 1
         companiesTask?.cancel()
@@ -594,6 +610,8 @@ final class PartnersCoordinator {
                     let merged = Self.mergeCompanies(companies + self.pagedCompanies)
                     self.state = merged.isEmpty ? .empty : .loaded(merged)
                 case .failed:
+                    self.previewAt = nil
+                    self.liveCompanies = []
                     self.state = .failed
                 }
             }

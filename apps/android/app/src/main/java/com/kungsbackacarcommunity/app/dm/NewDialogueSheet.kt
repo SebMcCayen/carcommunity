@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -117,7 +116,7 @@ fun NewDialogueSheet(
                         modifier = Modifier.fillMaxWidth().padding(vertical = KccSpacing.s4),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator()
+                        com.kungsbackacarcommunity.app.PagePlaceholder()
                     }
 
                 NewDialogueState.Error ->

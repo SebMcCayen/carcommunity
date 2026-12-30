@@ -40,7 +40,7 @@ struct NotificationSettingsScreen: View {
         if let coordinator {
             switch coordinator.state {
             case .loading:
-                ProgressView()
+                PagePlaceholder()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .unavailable:
                 placeholder

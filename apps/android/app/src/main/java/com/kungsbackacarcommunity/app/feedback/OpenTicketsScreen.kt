@@ -72,21 +72,7 @@ fun OpenTicketsScreen(
             }
 
             when (listState) {
-                is OpenTicketsListState.Loading ->
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            CircularProgressIndicator()
-                            Text(
-                                text = stringResource(R.string.openTickets_loading),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                is OpenTicketsListState.Loading -> item { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 is OpenTicketsListState.Error ->
                     item {

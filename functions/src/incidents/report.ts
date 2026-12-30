@@ -9,6 +9,7 @@
  * flow through this callable — clients cannot write the collection directly.
  */
 
+import { wakeMap } from './wake';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { onCall } from '../access/callable';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
@@ -55,12 +56,15 @@ export const report = onCall(CALLABLE_OPTS, async (request): Promise<IncidentVie
   });
 
   const ref = db.collection('incidents').doc();
-  await ref.set({
+  const batch = db.batch();
+  wakeMap(batch);
+  batch.set(ref, {
     ...fields,
     createdAt: FieldValue.serverTimestamp(),
     expiresAt: Timestamp.fromDate(expiresAt),
   });
 
+  await batch.commit();
   return {
     id: ref.id,
     type: fields.type,

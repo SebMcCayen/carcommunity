@@ -56,8 +56,9 @@ sealed interface DriveHistoryListState {
 class DriveHistoryCoordinator(
     private val repository: DriveHistoryRepository,
     private val pageSize: Int = DRIVE_HISTORY_PAGE_SIZE,
+    private val preview: com.kungsbackacarcommunity.app.Preview<DriveHistoryListState.Loaded>? = null,
 ) {
-    private val _state = MutableStateFlow<DriveHistoryListState>(DriveHistoryListState.Loading)
+    private val _state = MutableStateFlow<DriveHistoryListState>(preview?.read() ?: DriveHistoryListState.Loading)
     val state: StateFlow<DriveHistoryListState> = _state.asStateFlow()
 
     /** Cursor for the next page, tracked outside the UI state (an internal detail). */
@@ -65,7 +66,7 @@ class DriveHistoryCoordinator(
 
     /** Loads (or reloads) the first page, discarding any previously loaded pages. */
     suspend fun reload() {
-        _state.value = DriveHistoryListState.Loading
+        _state.value = preview?.read() ?: DriveHistoryListState.Loading
         nextCursorRideId = null
         try {
             val page = repository.listHistory(cursorRideId = null, pageSize = pageSize)
@@ -76,10 +77,11 @@ class DriveHistoryCoordinator(
                     tier = page.tier,
                     hiddenDriveCount = page.hiddenDriveCount ?: 0,
                     hasMore = page.hasMore,
-                )
+                ).also { preview?.replace(it.takeIf { page.tier == DriveSubscriptionTier.COMMUNITY }) }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (failure: Exception) {
+            preview?.replace(null)
             _state.value = DriveHistoryListState.Error(code = failure.driveHistoryCode())
         }
     }

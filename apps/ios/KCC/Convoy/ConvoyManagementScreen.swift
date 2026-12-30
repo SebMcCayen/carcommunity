@@ -19,7 +19,7 @@ struct ConvoyManagementScreen: View {
     private var content: some View {
         switch coordinator.state {
         case .loading:
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            PagePlaceholder().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .unavailable:
             SocialReadingState(title: "convoy.title", message: "convoy.errorGeneric", symbol: "car.2")
         case .failed(let error):

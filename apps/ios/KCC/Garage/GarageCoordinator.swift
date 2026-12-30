@@ -251,14 +251,34 @@ final class GarageCoordinator {
         }
     }
 
-    private func subscribeToVehiclesIfNeeded() {
-        guard vehicleSubscription == nil, repository != nil, uid != nil else { return }
-        subscribeToVehicles()
+    // Keep the owner's last list while detached. Never carry tier proof over.
+    // The vehicle chooser can overlap the garage underneath its sheet.
+    // Keep a single pair of listeners until both views have disappeared.
+    @ObservationIgnored private var visibleViews = 0
+
+    func appear() {
+        visibleViews += 1
+        start()
     }
 
-    private func subscribeToVehicles() {
+    func pause() {
+        visibleViews = max(0, visibleViews - 1)
+        guard visibleViews == 0 else { return }
         vehicleSubscription?.cancel()
-        state = .loading
+        vehicleSubscription = nil
+        tierSubscription?.cancel()
+        tierSubscription = nil
+        storedSubscription = nil
+    }
+
+    private func subscribeToVehiclesIfNeeded() {
+        guard vehicleSubscription == nil, repository != nil, uid != nil else { return }
+        subscribeToVehicles(resuming: true)
+    }
+
+    private func subscribeToVehicles(resuming: Bool = false) {
+        vehicleSubscription?.cancel()
+        if !resuming { state = .loading }
         // Retry FAILED photo resolutions on the explicit re-subscribe (the
         // retry affordance); successful URLs stay cached, and paths still IN
         // FLIGHT stay attempted so a quick reload never starts a duplicate

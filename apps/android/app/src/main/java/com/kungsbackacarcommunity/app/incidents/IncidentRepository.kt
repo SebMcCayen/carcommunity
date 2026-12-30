@@ -8,6 +8,9 @@ import com.kungsbackacarcommunity.app.navigation.LatLng
  * against it (a fake in tests, [FirebaseIncidentRepository] on device).
  */
 interface IncidentRepository {
+    /** Server-confirmed revision signals. No locations or incident data. */
+    fun changes(): kotlinx.coroutines.flow.Flow<Unit> = kotlinx.coroutines.flow.emptyFlow()
+
     /**
      * Reports an incident of [type] at [location]; throws on failure.
      *

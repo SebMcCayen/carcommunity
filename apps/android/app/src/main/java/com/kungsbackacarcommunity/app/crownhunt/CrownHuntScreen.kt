@@ -183,12 +183,7 @@ private fun ColumnScope.CrownHuntHubContent(
     onShowHistory: () -> Unit,
 ) {
     when (statsState) {
-        CrownStatsUiState.Loading ->
-            Text(
-                text = stringResource(R.string.crownHunt_loading),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        CrownStatsUiState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
 
         CrownStatsUiState.Error ->
             Text(
@@ -269,7 +264,7 @@ private fun ColumnScope.CrownStatisticsContent(
         return
     }
     when (statsState) {
-        CrownStatsUiState.Loading -> Text(stringResource(R.string.crownHunt_loading))
+        CrownStatsUiState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
         CrownStatsUiState.Error -> Text(stringResource(R.string.crownHunt_statsError), color = MaterialTheme.colorScheme.error)
         is CrownStatsUiState.Loaded -> {
             statsState.personal?.let { PersonalStatsCard(it) } ?: NoStatsYetCard()
@@ -282,7 +277,7 @@ private fun ColumnScope.CrownStatisticsContent(
 @Composable
 private fun CrownHistoryContent(state: PointsEntriesState, compact: Boolean = false) {
     when (state) {
-        PointsEntriesState.Loading -> Text(stringResource(R.string.points_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        PointsEntriesState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
         PointsEntriesState.Error -> Text(stringResource(R.string.points_error), color = MaterialTheme.colorScheme.error)
         is PointsEntriesState.Loaded -> {
             val entries = if (compact) Points.recentEarnings(state.entries, 3) else Points.sortedForList(state.entries)

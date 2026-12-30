@@ -329,7 +329,7 @@ final class LeaderboardCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testReloadReturnsToLoadingThenReSubscribes() async {
+    func testReloadKeepsRecentBoardDuringResubscription() async {
         let repository = FakeLeaderboardRepository()
         repository.script([Self.loadedAllTime()])
         let coordinator = LeaderboardCoordinator(repository: repository)
@@ -337,10 +337,16 @@ final class LeaderboardCoordinatorTests: XCTestCase {
         coordinator.start()
         await waitForState(of: coordinator) { $0 != .loading }
 
+        let visible = coordinator.state
+        guard case .loaded = visible else { return XCTFail("Expected a visible board") }
         repository.script([])
         coordinator.reload()
-        XCTAssertEqual(coordinator.state, .loading)
+        XCTAssertEqual(coordinator.state, visible)
         XCTAssertEqual(repository.subscribeCount, 2)
+        coordinator.pause()
+        coordinator.start()
+        XCTAssertEqual(coordinator.state, visible)
+        XCTAssertEqual(repository.subscribeCount, 3)
     }
 
     @MainActor

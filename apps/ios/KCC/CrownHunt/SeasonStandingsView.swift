@@ -80,7 +80,7 @@ struct SeasonStandingsScreen: View {
         if let coordinator {
             switch coordinator.state {
             case .loading:
-                CrownHuntMessageState(title: "crownHunt.screenTitle", message: "crownHunt.loading")
+                PagePlaceholder()
             case .empty(let seasonId):
                 SeasonStandingsView(board: .empty(seasonId: seasonId))
             case .loaded(let data):

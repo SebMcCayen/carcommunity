@@ -148,7 +148,14 @@ struct EventDetailScreen: View {
         if let coordinator {
             switch coordinator.state {
             case .loading:
-                messageState("events.loadingDetail")
+                if let event = coordinator.preview {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: KccSpacing.s4) {
+                            Text(event.title).font(.title2.bold())
+                            if let text = event.summary { Text(text) }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(KccSpacing.s4)
+                    }
+                } else { PagePlaceholder() }
             case .failed:
                 errorState(coordinator)
             case .loaded(let event):

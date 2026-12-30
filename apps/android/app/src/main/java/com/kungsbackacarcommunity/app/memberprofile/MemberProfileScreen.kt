@@ -21,7 +21,6 @@ import androidx.compose.material3.AlertDialog
 import com.kungsbackacarcommunity.app.design.KccButton as Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -158,13 +157,7 @@ fun MemberProfileScreen(
         }
 
         when (state) {
-            MemberProfileState.Loading ->
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(KccSpacing.s6),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
+            MemberProfileState.Loading -> com.kungsbackacarcommunity.app.PagePlaceholder()
 
             MemberProfileState.Unavailable ->
                 NoticeCard(text = stringResource(R.string.memberProfile_unavailable))
@@ -218,8 +211,10 @@ fun MemberProfileScreen(
                         friendActionEnabled = friendState?.enabled ?: true,
                     )
                 }
-                CarsSection(state.vehicles)
-                BadgesSection(state.badges)
+                if (!state.loadingSections) {
+                    CarsSection(state.vehicles)
+                    BadgesSection(state.badges)
+                }
                 StatsSection(state.profile.createdAtMillis)
                 MemberActions(
                     onBlock = onBlock?.let { { confirmingBlock = true } },
@@ -516,7 +511,7 @@ private fun ProfileHeader(profile: MemberProfile, pointsBalance: Long?, coverIma
                 MemberShield.visible(profile.supporterBadge, profile.plusBadge)?.let { MemberShieldBadge(it, withTitle = true) }
             }
             com.kungsbackacarcommunity.app.profile.ProfileClubAffiliation(profile.clubBadge)
-            profile.level?.let { LevelLabel(it) } ?: PointsHeadline(pointsBalance)
+            profile.level?.let { LevelLabel(it) } ?: pointsBalance?.let { PointsHeadline(it) }
             profile.bio?.takeIf { it.isNotBlank() }?.let { bio ->
                 Text(
                     text = bio,

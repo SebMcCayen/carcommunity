@@ -29,13 +29,14 @@ struct LeaderboardScreen: View {
         .kccReadingSurface(pageBackground: true)
         .tint(KccTheme.driver)
         .task { coordinator?.start() }
+        .onDisappear { coordinator?.pause() }
     }
 
     @ViewBuilder
     private func stateContent(_ coordinator: LeaderboardCoordinator) -> some View {
         switch coordinator.state {
         case .loading:
-            ProgressView().frame(maxWidth: .infinity).padding(KccSpacing.s4)
+            PagePlaceholder().frame(maxWidth: .infinity).padding(KccSpacing.s4)
         case .unavailable, .empty:
             SettingsStateCard(title: "leaderboard.title", message: "leaderboard.categoryEmpty", symbol: "chart.bar")
         case .failed:

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct PointsScreen: View {
     @State private var coordinator: PointsCoordinator
-    @State private var filter: PointsHistoryFilter = .all
+    private var filter: PointsHistoryFilter { coordinator.selectedFilter }
 
     init(uid: String?) {
         _coordinator = State(initialValue: PointsCoordinator(
@@ -19,7 +19,7 @@ struct PointsScreen: View {
             LazyVStack(alignment: .leading, spacing: KccSpacing.s4) {
                 PointsBalanceCard(balance: coordinator.balance)
                 Text("points.noTransfer").font(.footnote).foregroundStyle(KccTheme.secondary)
-                StatsReadingTabs(options: PointsHistoryFilter.allCases, selection: $filter,
+                StatsReadingTabs(options: PointsHistoryFilter.allCases, selection: $coordinator.selectedFilter,
                     title: { $0.titleKey }, identifier: "points.filters")
                 Text("points.recentTransactions").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 entries
@@ -30,12 +30,13 @@ struct PointsScreen: View {
         .kccReadingSurface(pageBackground: true)
         .tint(KccTheme.driver)
         .task { coordinator.start() }
+        .onDisappear { coordinator.pause() }
     }
 
     @ViewBuilder private var entries: some View {
         switch coordinator.entriesState {
         case .loading:
-            ProgressView("points.loading").frame(maxWidth: .infinity).padding(KccSpacing.s4)
+            PagePlaceholder().frame(maxWidth: .infinity).padding(KccSpacing.s4)
         case .unavailable:
             SettingsStateCard(title: "points.screenTitle", message: "points.error", symbol: "tray")
         case .failed:

@@ -155,11 +155,14 @@ fun DrivesListScreen(
     // Serializable, so the default autoSaver handles them. This is a pure UI
     // concern of the list surface, so it is owned here rather than hoisted into
     // DrivesRoute.
-    var query by rememberSaveable { mutableStateOf("") }
-    var dateRange by rememberSaveable { mutableStateOf(DriveDateRange.ALL) }
-    var distanceBand by rememberSaveable { mutableStateOf(DriveDistanceBand.ALL) }
-    var sort by rememberSaveable { mutableStateOf(DriveSort.NEWEST) }
+    val pages = com.kungsbackacarcommunity.app.LocalPages.current
+    val saved = pages?.driveFilter ?: DriveFilterCriteria()
+    var query by rememberSaveable { mutableStateOf(saved.query) }
+    var dateRange by rememberSaveable { mutableStateOf(saved.dateRange) }
+    var distanceBand by rememberSaveable { mutableStateOf(saved.distanceBand) }
+    var sort by rememberSaveable { mutableStateOf(saved.sort) }
     val criteria = DriveFilterCriteria(query, dateRange, distanceBand, sort)
+    androidx.compose.runtime.SideEffect { pages?.driveFilter = criteria }
 
     // The filter controls are COLLAPSED by default so the drives themselves are
     // the first thing on the page; the header badge (see [DriveFilterSection])
@@ -267,14 +270,7 @@ fun DrivesListScreen(
             }
 
             when (state) {
-                DriveHistoryListState.Loading ->
-                    item {
-                        Text(
-                            text = stringResource(R.string.savedDrives_loading),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                DriveHistoryListState.Loading -> item { com.kungsbackacarcommunity.app.PagePlaceholder() }
 
                 is DriveHistoryListState.Error ->
                     item {
