@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalView
@@ -160,7 +161,7 @@ internal fun RoadAlertSign(item: RoadAlert, dismiss: () -> Unit, show: () -> Uni
     val accent = item.type?.let { IncidentPalette.color(it) } ?: Color(0xFFEAB54B)
     val title = item.type?.let { incidentTypeLabel(it) } ?: stringResource(R.string.roadAlert_speedCamera)
     val distance = if (item.meters < 1000) item.meters.toString() + " m"
-        else String.format(java.util.Locale.getDefault(), "%.1f km", item.meters / 1000.0)
+        else String.format(LocalConfiguration.current.locales[0], "%.1f km", item.meters / 1000.0)
     val progress = remember(item.id) { Animatable(1f) }
     val view = LocalView.current
     LaunchedEffect(item.id) {
