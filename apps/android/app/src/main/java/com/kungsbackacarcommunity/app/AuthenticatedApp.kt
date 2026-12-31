@@ -1520,13 +1520,8 @@ fun AuthenticatedApp(
                         )
                     }
                 }
-            // ── Police-proximity layer (user-reported police pins) ──────────────
-            // A SEPARATE short-TTL layer (police.listNearby), rendered THROUGH the
-            // same incident marker layer (PoliceMapMarkers → a distinct red police
-            // badge, namespaced ids) so no second Mapbox annotation layer is added,
-            // and used to fire the mid-screen ReactionOverlay when the driver comes
-            // close (RoadAlertHost, mounted below). Guarded → null in a
-            // config-less/CI build, which simply omits the layer + alert.
+            // The traffic layer combines incidents and short-lived police pins.
+            // RoadAlertHost shares their marker IDs with the map detail sheets.
             val policeController =
                 remember(context) { PoliceController.createIfAvailable(context) }
             val policeFlow =
@@ -1534,13 +1529,8 @@ fun AuthenticatedApp(
                     policeController?.nearbyPolice ?: MutableStateFlow(emptyList<PoliceReport>())
                 }
             val nearbyPolice by policeFlow.collectAsState()
-            // Locations of the Police-category incidents the incident layer is
-            // already drawing. A "report police" tap from the map creates BOTH a
-            // Police incident AND its proximity pin at the same fix, and both draw
-            // as the identical blue police disc — so a police pin coincident with
-            // one of these is suppressed from the DRAW below (its proximity alert
-            // still fires off the full nearbyPolice list), fixing the duplicate
-            // "two police icons" a single report otherwise left on the map.
+            // A police report can create both records at the same fix.
+            // Draw the incident and suppress the redundant pin.
             val policeIncidentPoints =
                 remember(visibleIncidents) {
                     visibleIncidents

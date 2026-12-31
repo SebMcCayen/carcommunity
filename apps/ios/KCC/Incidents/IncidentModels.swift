@@ -295,6 +295,7 @@ struct RoadAlert: Equatable, Identifiable {
     var bearing: Double?
     var road: String?
     var meters = 0
+    var pairedPinIDs: [String] = []
 
     var priority: Int {
         switch type {
@@ -459,6 +460,12 @@ struct RoadAlertQueue {
             current = nil
         }
         if moving { lastMoving = now }
+        // The incident and the short-lived pin can arrive in separate refreshes.
+        let before = seen.count
+        for item in candidates where !item.pairedPinIDs.isEmpty {
+            let keys = (item.pairedPinIDs + [item.id]).map(Self.digest)
+            if !seen.isDisjoint(with: keys) { seen.formUnion(keys) }
+        }
         if let id = current?.id {
             current = now.timeIntervalSince(shownAt) < 15 ? candidates.first { $0.id == id } : nil
         }
@@ -469,8 +476,9 @@ struct RoadAlertQueue {
             current = next
             shownAt = now
             seen.insert(Self.digest(next.id))
+            seen.formUnion(next.pairedPinIDs.map(Self.digest))
         }
-        if next != nil || lastMoving.timeIntervalSince(saved) > 60 {
+        if before != seen.count || lastMoving.timeIntervalSince(saved) > 60 {
             saved = lastMoving
             defaults?.set(Array(seen), forKey: key)
             defaults?.set(lastMoving, forKey: key + ".moving")

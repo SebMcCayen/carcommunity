@@ -5,6 +5,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kungsbackacarcommunity.app.design.KccTheme
 import com.kungsbackacarcommunity.app.navigation.LatLng
@@ -27,6 +29,7 @@ class RoadAlertHostTest {
     private fun render(guidance: Boolean) {
         val incident = Incident("alert", IncidentType.ACCIDENT, target.longitude, target.latitude)
         val data = AlertSources(UUID.randomUUID().toString(), true, listOf(incident), emptyList(), emptyList(), false)
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             KccTheme {
                 RoadAlertHost(data, map, if (guidance) listOf(start, target) else null,
@@ -37,12 +40,15 @@ class RoadAlertHostTest {
                     })
             }
         }
-        compose.onNodeWithTag("roadAlert.showPlace").assertIsDisplayed()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(200)
+        compose.onNodeWithTag("roadAlert.showPlace").assertExists().assertIsDisplayed()
     }
 
     @Test fun showPlaceCentersAndSelectsTheExactIncident() {
         render(false)
         compose.onNodeWithTag("roadAlert.showPlace").performClick()
+        compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("roadAlert.showPlace").assertDoesNotExist()
         assertEquals(MapPoint(target.longitude, target.latitude), map.centeredOn.value)
         assertEquals("alert", map.incidentTap.value)
@@ -52,6 +58,7 @@ class RoadAlertHostTest {
     @Test fun previewLeavesRouteAloneAndReturnsToGuidance() {
         render(true)
         compose.onNodeWithTag("roadAlert.showPlace").performClick()
+        compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("roadAlert.preview").assertIsDisplayed()
         assertEquals(target, preview)
         assertNull(map.centeredOn.value)
@@ -61,9 +68,26 @@ class RoadAlertHostTest {
         compose.onNodeWithTag("roadAlert.preview").assertDoesNotExist()
     }
 
+    @Test fun restartedHostKeepsAlertHistoryIsolatedByAccount() {
+        val store = ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("test-${UUID.randomUUID()}", Context.MODE_PRIVATE)
+        val items = listOf(RoadAlert("pin", IncidentType.POLICE, target))
+        val now = System.currentTimeMillis()
+        RoadAlertQueue(store, "driver").update(items, now)
+        val restarted = RoadAlertQueue(store, "driver")
+        restarted.update(items, now + 60_000)
+        assertNull(restarted.current)
+        val other = RoadAlertQueue(store, "other")
+        other.update(items, now + 60_000)
+        assertEquals("pin", other.current?.id)
+        restarted.update(items, now + 1_900_000)
+        assertEquals("pin", restarted.current?.id)
+    }
+
     @Test fun closeDoesNotSelectOrCenter() {
         render(false)
         compose.onNodeWithTag("roadAlert.close").performClick()
+        compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("roadAlert.showPlace").assertDoesNotExist()
         assertNull(map.centeredOn.value)
         assertNull(map.incidentTap.value)

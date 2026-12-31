@@ -76,6 +76,23 @@ final class IncidentMapTests: XCTestCase {
                        accuracyMeters: 5, headingDegrees: 0, speedMetersPerSecond: 20)!
     }
 
+    func testPolicePinAndIncidentArrivingOnDifferentPollsWarnOnce() {
+        let now = Date()
+        let point = MapPoint(longitude: 12.07, latitude: 57.484)
+        let pin = RoadAlert(id: "police:pin", type: .police, point: point)
+        var report = RoadAlert(id: "incident", type: .police, point: point)
+        var queue = RoadAlertQueue(uid: nil)
+        queue.update([pin], now: now, moving: true)
+        XCTAssertEqual(queue.current?.id, pin.id)
+        queue.dismiss()
+        report.pairedPinIDs = [pin.id]
+        queue.update([report], now: now.addingTimeInterval(1), moving: true)
+        XCTAssertNil(queue.current)
+        report.pairedPinIDs = []
+        queue.update([report], now: now.addingTimeInterval(2), moving: true)
+        XCTAssertNil(queue.current)
+    }
+
     func testQueueExpiryPriorityDetourAndRestart() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

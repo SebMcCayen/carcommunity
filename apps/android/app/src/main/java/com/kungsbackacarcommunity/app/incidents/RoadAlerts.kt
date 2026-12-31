@@ -27,6 +27,7 @@ data class RoadAlert(
     val bearing: Double? = null,
     val road: String? = null,
     val meters: Int = 0,
+    val pairedPinIds: List<String> = emptyList(),
 ) {
     val priority get() = when (type) {
         IncidentType.ACCIDENT, IncidentType.ROAD_CLOSED -> 0
@@ -51,19 +52,23 @@ internal data class AlertSources(
 ) {
     fun candidates(now: Long, driver: LatLng? = null): List<RoadAlert> = buildList {
         if (trafficEnabled) {
+            val live = police.filter { !it.mine && it.isLiveAt(now) }
+            val paired = mutableSetOf<String>()
             for (incident in incidents) {
+                val pinIds = if (incident.type == IncidentType.POLICE) {
+                    val epsilon = PoliceMapMarkers.INCIDENT_COINCIDENCE_EPSILON_DEG
+                    live.filter { abs(incident.latitude - it.latitude) <= epsilon &&
+                        abs(incident.longitude - it.longitude) <= epsilon }
+                        .map { PoliceMapMarkers.POLICE_MARKER_ID_PREFIX + it.id }
+                } else emptyList()
+                paired.addAll(pinIds)
                 if (incident.reportedCleared || incident.reporterUid == uid) continue
                 add(RoadAlert(incident.id, incident.type, LatLng(incident.longitude, incident.latitude),
-                    road = roadNumber(incident.note)))
+                    road = roadNumber(incident.note), pairedPinIds = pinIds))
             }
-            val reported = incidents.filter { it.type == IncidentType.POLICE }
-            for (pin in police) {
-                if (pin.mine || !pin.isLiveAt(now)) continue
-                val epsilon = PoliceMapMarkers.INCIDENT_COINCIDENCE_EPSILON_DEG
-                if (reported.any { abs(it.latitude - pin.latitude) <= epsilon &&
-                        abs(it.longitude - pin.longitude) <= epsilon }) continue
-                add(RoadAlert(PoliceMapMarkers.POLICE_MARKER_ID_PREFIX + pin.id, IncidentType.POLICE,
-                    LatLng(pin.longitude, pin.latitude)))
+            for (pin in live) {
+                val id = PoliceMapMarkers.POLICE_MARKER_ID_PREFIX + pin.id
+                if (id !in paired) add(RoadAlert(id, IncidentType.POLICE, LatLng(pin.longitude, pin.latitude)))
             }
         }
         if (speedEnabled) {
@@ -192,6 +197,13 @@ internal class RoadAlertQueue(private val store: SharedPreferences? = null, uid:
             current = null
         }
         lastMoving = now
+        // The two feeds refresh independently. Remember both IDs even if a pin came first.
+        val before = seen.size
+        for (item in matches) {
+            if (item.pairedPinIds.isEmpty()) continue
+            val keys = (item.pairedPinIds + item.id).map(::digest)
+            if (keys.any { it in seen }) seen.addAll(keys)
+        }
         current = current?.let { active ->
             matches.firstOrNull { it.id == active.id && now - shownAt < 15_000 }
         }
@@ -201,8 +213,9 @@ internal class RoadAlertQueue(private val store: SharedPreferences? = null, uid:
             current = next
             shownAt = now
             seen.add(digest(next.id))
+            seen.addAll(next.pairedPinIds.map(::digest))
         }
-        if (next != null || lastMoving - saved > 60_000) {
+        if (before != seen.size || lastMoving - saved > 60_000) {
             saved = lastMoving
             store?.edit()?.putStringSet(key, seen.toSet())?.putLong(key + ".moving", saved)?.apply()
         }

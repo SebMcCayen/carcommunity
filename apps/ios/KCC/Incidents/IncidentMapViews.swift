@@ -302,7 +302,7 @@ struct RoadAlertHost: View {
                     MapboxMaps.Map(initialViewport: .camera(
                         center: CLLocationCoordinate2D(latitude: preview.point.latitude, longitude: preview.point.longitude),
                         zoom: 15, bearing: 0, pitch: 0
-                    )) {}
+                    ))
                     .mapStyle(.standard)
                     .allowsHitTesting(false)
                     .overlay {
@@ -339,7 +339,7 @@ struct RoadAlertHost: View {
         .task {
             while !Task.isCancelled {
                 if let preview {
-                    if coordinator.resolveAlert(preview.id, cameras: cameras) == nil { self.preview = nil }
+                    if coordinator.resolveAlert(preview.id, cameras: cameras)?.point != preview.point { self.preview = nil }
                 } else {
                     coordinator.evaluateAlerts(cameras: cameras, route: guidance?.alertRoute)
                 }

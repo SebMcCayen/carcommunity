@@ -552,9 +552,9 @@ final class IncidentMapCoordinator {
     }
 
     func showPlace(_ id: String, cameras: RoadCameraMapCoordinator?, previewOnly: Bool) -> RoadAlert? {
-        guard alerts.current?.id == id else { return nil }
+        guard let shown = alerts.current, shown.id == id else { return nil }
         alerts.dismiss()
-        guard let item = resolveAlert(id, cameras: cameras) else {
+        guard let item = resolveAlert(id, cameras: cameras), item.point == shown.point else {
             feedback = .error("roadAlert.unavailable")
             return nil
         }
@@ -571,15 +571,22 @@ final class IncidentMapCoordinator {
 
     private func trafficCandidates() -> [RoadAlert] {
         let visible = visibleIncidents
+        let date = now()
+        let live = policeReports.filter { !$0.mine && $0.isLive(at: date) }
         var results = visible.compactMap { incident -> RoadAlert? in
             guard !incident.reportedCleared, !incident.isOwned(by: currentUid) else { return nil }
             let point = MapPoint(longitude: incident.longitude, latitude: incident.latitude)
             guard Self.valid(point) else { return nil }
-            return RoadAlert(id: incident.id, type: incident.type, point: point,
-                             road: RoadAlert.roadNumber(incident.note))
+            var item = RoadAlert(id: incident.id, type: incident.type, point: point,
+                                 road: RoadAlert.roadNumber(incident.note))
+            if incident.type == .police {
+                item.pairedPinIDs = live.filter {
+                    abs(incident.latitude - $0.latitude) <= PoliceMapMarker.coincidenceEpsilon &&
+                    abs(incident.longitude - $0.longitude) <= PoliceMapMarker.coincidenceEpsilon
+                }.map { PoliceMapMarker.prefix + $0.id }
+            }
+            return item
         }
-        let date = now()
-        let live = policeReports.filter { !$0.mine && $0.isLive(at: date) }
         for marker in PoliceMapMarker.markers(pins: live, incidents: visible) {
             let point = MapPoint(longitude: marker.longitude, latitude: marker.latitude)
             if Self.valid(point) { results.append(RoadAlert(id: marker.id, type: .police, point: point)) }

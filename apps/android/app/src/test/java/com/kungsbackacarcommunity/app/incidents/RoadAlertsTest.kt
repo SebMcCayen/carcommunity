@@ -53,6 +53,23 @@ class RoadAlertsTest {
         assertEquals(1, sources.copy(incidents = listOf(twin), speedEnabled = false).candidates(now).size)
     }
 
+    @Test fun policePinAndIncidentArrivingOnDifferentPollsWarnOnce() {
+        val pin = PoliceReport("pin", 57.484, 12.07, "manual", "2030-01-01T00:00:00Z")
+        val sources = AlertSources("me", true, emptyList(), listOf(pin), emptyList(), false)
+        val incident = Incident("report", IncidentType.POLICE, 12.07, 57.484)
+        val both = sources.copy(incidents = listOf(incident))
+        val queue = RoadAlertQueue()
+        queue.update(sources.candidates(now), now)
+        assertEquals("police:pin", queue.current?.id)
+        queue.dismiss()
+        queue.update(both.candidates(now), now + 1000)
+        assertNull(queue.current)
+        queue.update(both.copy(police = emptyList()).candidates(now), now + 2000)
+        assertNull(queue.current)
+        queue.update(sources.copy(police = listOf(pin.copy(id = "new"))).candidates(now), now + 3000)
+        assertEquals("police:new", queue.current?.id)
+    }
+
     @Test fun queueExpiresPreemptsAndSuppressesDetours() {
         val queue = RoadAlertQueue()
         val another = camera.copy(id = "z")
