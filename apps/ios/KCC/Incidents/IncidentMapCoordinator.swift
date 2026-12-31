@@ -16,14 +16,13 @@ final class IncidentMapCoordinator {
     private let pollInterval: Duration
     private let maximumFixAge: TimeInterval
     private let fixWaitTimeout: Duration
-    private let proximityDisplayDuration: Duration
+    private(set) var alerts: RoadAlertQueue
 
     private(set) var incidents: [RoadIncident] = []
     private(set) var policeReports: [PoliceReport] = []
     private(set) var latestFix: LocationFix?
     private(set) var busy = false
     private(set) var feedback: IncidentFeedback?
-    private(set) var proximityAlert: PoliceReport?
     private(set) var trafficAlertsEnabled = true
     private(set) var incidentMaxAge: IncidentAgeOption = .all
     var selectedIncident: RoadIncident?
@@ -47,8 +46,6 @@ final class IncidentMapCoordinator {
     @ObservationIgnored nonisolated(unsafe) private var signalTask: Task<Void, Never>?
     @ObservationIgnored private var incidentGeneration = 0
     @ObservationIgnored nonisolated(unsafe) private var pollTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var proximityDismissalTask: Task<Void, Never>?
-    @ObservationIgnored private var alertedPoliceIds = Set<String>()
     @ObservationIgnored private var mutationGeneration = 0
     @ObservationIgnored private var refreshGeneration = 0
     @ObservationIgnored private var contextGeneration = 0
@@ -61,7 +58,7 @@ final class IncidentMapCoordinator {
         pollInterval: Duration = .seconds(15),
         maximumFixAge: TimeInterval = 30,
         fixWaitTimeout: Duration = .seconds(3),
-        proximityDisplayDuration: Duration = .seconds(5)
+        alertDefaults: UserDefaults? = nil
     ) {
         self.incidentRepository = incidentRepository
         self.policeRepository = policeRepository
@@ -70,7 +67,7 @@ final class IncidentMapCoordinator {
         self.pollInterval = pollInterval
         self.maximumFixAge = maximumFixAge
         self.fixWaitTimeout = fixWaitTimeout
-        self.proximityDisplayDuration = proximityDisplayDuration
+        alerts = RoadAlertQueue(uid: currentUid, defaults: alertDefaults)
     }
 
     deinit {
@@ -78,27 +75,21 @@ final class IncidentMapCoordinator {
         authorizationTask?.cancel()
         signalTask?.cancel()
         pollTask?.cancel()
-        proximityDismissalTask?.cancel()
     }
 
     func start(surface: any MapSurface, provider: any LocationProvider) {
         stop(clearMarkers: false)
         self.surface = surface
         locationProvider = provider
-        guard available || policeRepository != nil else {
-            updateMarkers()
-            return
-        }
         let fixes = provider.fixes()
         fixTask = Task { [weak self] in
             for await fix in fixes {
                 guard !Task.isCancelled, let self else { return }
                 guard provider.authorization.isAuthorized else {
-                    clearLocationAndProximity()
+                    clearLocation()
                     continue
                 }
-                latestFix = fix
-                evaluateProximity()
+                latestFix = isFresh(fix) ? fix : nil
             }
         }
         let authorizations = provider.authorizationUpdates()
@@ -106,7 +97,7 @@ final class IncidentMapCoordinator {
             for await authorization in authorizations {
                 guard !Task.isCancelled, let self else { return }
                 if !authorization.isAuthorized {
-                    clearLocationAndProximity()
+                    clearLocation()
                 }
             }
         }
@@ -131,13 +122,14 @@ final class IncidentMapCoordinator {
         incidentGeneration &+= 1
         refreshGeneration &+= 1
         if !enabled {
+            if alerts.current?.type != nil { alerts.dismiss() }
+            policeReports = []
             incidents = []
             selectedIncident = nil
             selectedPolice = nil
         }
         updateMarkers()
-        // Wake polling so enabling immediately repopulates the incident layer
-        // and disabling immediately switches to the safety-only request path.
+        // Both police and incident requests belong to Traffic alerts.
         signalTask?.cancel()
         pollTask?.cancel()
         pollTask = nil
@@ -145,7 +137,7 @@ final class IncidentMapCoordinator {
     }
 
     private func startPollingIfNeeded() {
-        guard (available || policeRepository != nil), surface != nil, pollTask == nil else { return }
+        guard trafficAlertsEnabled, (available || policeRepository != nil), surface != nil, pollTask == nil else { return }
         if trafficAlertsEnabled, let incidentRepository {
             let stream = incidentRepository.changes()
             signalTask = Task { [weak self] in
@@ -171,14 +163,10 @@ final class IncidentMapCoordinator {
         authorizationTask?.cancel()
         signalTask?.cancel()
         pollTask?.cancel()
-        proximityDismissalTask?.cancel()
         fixTask = nil
         authorizationTask = nil
         pollTask = nil
-        proximityDismissalTask = nil
-        latestFix = nil
-        proximityAlert = nil
-        alertedPoliceIds.removeAll()
+        clearLocation()
         if clearMarkers { surface?.setIncidentMarkers([]) }
         surface = nil
         locationProvider = nil
@@ -187,9 +175,9 @@ final class IncidentMapCoordinator {
     // A signal should not restart the independent police proximity request.
     private func refreshAlerts() async {
         guard trafficAlertsEnabled, let surface else { return }
-        let center = surface.cameraSnapshot.map { MapPoint(longitude: $0.longitude, latitude: $0.latitude) }
+        let center = movingCenter ?? surface.cameraSnapshot.map { MapPoint(longitude: $0.longitude, latitude: $0.latitude) }
         if let center {
-            await loadAlerts(center, radius: IncidentViewport.radius(surface.visibleRadiusMeters()))
+            await loadAlerts(center, radius: max(3000, IncidentViewport.radius(surface.visibleRadiusMeters())))
         } else {
             await refresh(surface: surface)
         }
@@ -208,7 +196,7 @@ final class IncidentMapCoordinator {
     }
 
     func refresh(surface: (any MapSurface)? = nil) async {
-        guard available || policeRepository != nil else { return }
+        guard trafficAlertsEnabled, available || policeRepository != nil else { return }
         refreshGeneration += 1
         let refresh = refreshGeneration
         let mutations = mutationGeneration
@@ -221,10 +209,10 @@ final class IncidentMapCoordinator {
                   let latestFix, isFresh(latestFix) else { return nil }
             return MapPoint(longitude: latestFix.longitude, latitude: latestFix.latitude)
         }()
-        let incidentCenter = trafficAlertsEnabled ? (cameraCenter ?? driverCenter) : nil
+        let incidentCenter = movingCenter ?? cameraCenter ?? driverCenter
         let policeCenter = driverCenter ?? cameraCenter
         guard incidentCenter != nil || policeCenter != nil else { return }
-        let radius = IncidentViewport.radius(targetSurface?.visibleRadiusMeters())
+        let radius = max(3000, IncidentViewport.radius(targetSurface?.visibleRadiusMeters()))
 
         async let police = fetchPolice(center: policeCenter, radius: radius)
         if let incidentCenter { await loadAlerts(incidentCenter, radius: radius) }
@@ -233,9 +221,7 @@ final class IncidentMapCoordinator {
               mutations == mutationGeneration else { return }
         if let newPolice { policeReports = newPolice.filter { $0.isLive(at: now()) } }
         reconcileSelections()
-        reconcileProximity()
         updateMarkers()
-        evaluateProximity()
     }
 
     func report(_ type: IncidentType, at point: MapPoint?) async {
@@ -495,12 +481,6 @@ final class IncidentMapCoordinator {
     }
 
     func clearFeedback() { feedback = nil }
-    func dismissProximityAlert() {
-        proximityDismissalTask?.cancel()
-        proximityDismissalTask = nil
-        proximityAlert = nil
-        evaluateProximity()
-    }
     func beginMapSelection(for type: IncidentType) { pendingMapReportType = type }
     func cancelMapSelection() { pendingMapReportType = nil }
 
@@ -515,33 +495,6 @@ final class IncidentMapCoordinator {
         guard let policeRepository else { return [] }
         do { return try await policeRepository.listNearby(center: center, radiusMeters: radius) }
         catch { return nil }
-    }
-
-    private func evaluateProximity() {
-        guard locationProvider?.authorization.isAuthorized == true else {
-            clearLocationAndProximity()
-            return
-        }
-        guard let latestFix, isFresh(latestFix) else {
-            clearLocationAndProximity()
-            return
-        }
-        guard proximityAlert == nil else { return }
-        let new = PoliceProximity.newAlerts(
-            driver: latestFix, pins: policeReports,
-            alreadyAlerted: alertedPoliceIds, now: now()
-        )
-        guard !new.isEmpty else { return }
-        let next = new[0]
-        alertedPoliceIds.insert(next.id)
-        proximityAlert = next
-        proximityDismissalTask?.cancel()
-        let displayDuration = proximityDisplayDuration
-        proximityDismissalTask = Task { [weak self] in
-            do { try await Task.sleep(for: displayDuration) } catch { return }
-            guard !Task.isCancelled, let self, proximityAlert?.id == next.id else { return }
-            dismissProximityAlert()
-        }
     }
 
     private func updateMarkers() {
@@ -560,21 +513,105 @@ final class IncidentMapCoordinator {
         if let id = selectedPolice?.id { selectedPolice = policeReports.first { $0.id == id } }
     }
 
-    private func reconcileProximity() {
-        let liveIds = Set(policeReports.filter { $0.isLive(at: now()) }.map(\.id))
-        alertedPoliceIds.formIntersection(liveIds)
-        guard let active = proximityAlert, !liveIds.contains(active.id) else { return }
-        proximityDismissalTask?.cancel()
-        proximityDismissalTask = nil
-        proximityAlert = nil
+    private func clearLocation() {
+        latestFix = nil
+        alerts.dismiss()
     }
 
-    private func clearLocationAndProximity() {
-        latestFix = nil
-        proximityDismissalTask?.cancel()
-        proximityDismissalTask = nil
-        proximityAlert = nil
-        alertedPoliceIds.removeAll()
+    private var movingCenter: MapPoint? {
+        guard locationProvider?.authorization.isAuthorized == true, let fix = latestFix,
+              isFresh(fix), (fix.speedMetersPerSecond ?? 0) >= 2 else { return nil }
+        return MapPoint(longitude: fix.longitude, latitude: fix.latitude)
+    }
+
+    #if DEBUG
+    func installAlertFixture(surface: any MapSurface) {
+        let provider = StubLocationProvider(authorization: .whileInUse)
+        start(surface: surface, provider: provider)
+        alerts = RoadAlertQueue(uid: nil)
+        incidents = [RoadIncident(id: "fixture", type: .accident, longitude: 12.07, latitude: 57.4872,
+            note: "E6 · Fjärås", source: "trafikverket", reporterUid: nil, createdAt: nil, postedAt: nil,
+            confirmationCount: 0, clearedCount: 0, reportedCleared: false)]
+        updateMarkers()
+        provider.emitFix(LocationFix.of(latitude: 57.48, longitude: 12.07, timestamp: now(),
+            accuracyMeters: 5, headingDegrees: 0, speedMetersPerSecond: 20)!)
+    }
+    #endif
+
+    func dismissAlert() { alerts.dismiss() }
+
+    // Resolve against the live layer again on tap, including after a refresh or a filter change.
+    func resolveAlert(_ id: String, cameras: RoadCameraMapCoordinator?) -> RoadAlert? {
+        if id.hasPrefix("camera:") {
+            guard let cameras, cameras.enabledTypes.contains(.speed),
+                  let camera = cameras.cameras.first(where: { "camera:" + $0.id == id && $0.type == .speed }) else { return nil }
+            return Self.cameraAlert(camera)
+        }
+        guard trafficAlertsEnabled else { return nil }
+        return trafficCandidates().first { $0.id == id }
+    }
+
+    func showPlace(_ id: String, cameras: RoadCameraMapCoordinator?, previewOnly: Bool) -> RoadAlert? {
+        guard alerts.current?.id == id else { return nil }
+        alerts.dismiss()
+        guard let item = resolveAlert(id, cameras: cameras) else {
+            feedback = .error("roadAlert.unavailable")
+            return nil
+        }
+        if !previewOnly {
+            if item.type == nil {
+                guard let cameras, let camera = cameras.cameras.first(where: { "camera:" + $0.id == id }) else { return nil }
+                cameras.select(camera)
+            } else {
+                selectMarker(id: id)
+            }
+        }
+        return item
+    }
+
+    private func trafficCandidates() -> [RoadAlert] {
+        let visible = visibleIncidents
+        var results = visible.compactMap { incident -> RoadAlert? in
+            guard !incident.reportedCleared, !incident.isOwned(by: currentUid) else { return nil }
+            let point = MapPoint(longitude: incident.longitude, latitude: incident.latitude)
+            guard Self.valid(point) else { return nil }
+            return RoadAlert(id: incident.id, type: incident.type, point: point,
+                             road: RoadAlert.roadNumber(incident.note))
+        }
+        let date = now()
+        let live = policeReports.filter { !$0.mine && $0.isLive(at: date) }
+        for marker in PoliceMapMarker.markers(pins: live, incidents: visible) {
+            let point = MapPoint(longitude: marker.longitude, latitude: marker.latitude)
+            if Self.valid(point) { results.append(RoadAlert(id: marker.id, type: .police, point: point)) }
+        }
+        return results
+    }
+
+    private static func cameraAlert(_ camera: RoadCamera) -> RoadAlert {
+        RoadAlert(id: "camera:" + camera.id, type: nil,
+                  point: MapPoint(longitude: camera.longitude, latitude: camera.latitude),
+                  bearing: camera.direction, road: RoadAlert.roadNumber(camera.name))
+    }
+
+    func evaluateAlerts(cameras: RoadCameraMapCoordinator?, route: [MapPoint]?) {
+        let date = now()
+        guard locationProvider?.authorization.isAuthorized == true, let fix = latestFix,
+              let corridor = RoadCorridor(fix: fix, now: date, route: route) else {
+            if alerts.current != nil { alerts.dismiss() }
+            return
+        }
+        let active = alerts.current?.id
+        var matches = trafficAlertsEnabled ? trafficCandidates().compactMap {
+            corridor.match($0, active: $0.id == active)
+        } : []
+        if let cameras, cameras.enabledTypes.contains(.speed) {
+            for camera in cameras.cameras where camera.type == .speed &&
+                abs(camera.latitude - fix.latitude) < 0.02 && abs(camera.longitude - fix.longitude) < 0.06 {
+                let item = Self.cameraAlert(camera)
+                if let match = corridor.match(item, active: item.id == active) { matches.append(match) }
+            }
+        }
+        alerts.update(matches, now: date, moving: true)
     }
 
     private func upsert(_ incident: RoadIncident) {

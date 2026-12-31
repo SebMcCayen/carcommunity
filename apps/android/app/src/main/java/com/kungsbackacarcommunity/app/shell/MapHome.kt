@@ -350,11 +350,7 @@ fun MapHome(
     // ReactionOverlay), composed ON TOP of the map chrome like [convoyReactions] so
     // it is never hidden. Null in the default harness composes nothing.
     waveOverlay: (@Composable () -> Unit)? = null,
-    // Police-proximity alert (the mid-screen ReactionOverlay pop fired when the
-    // driver comes near a user-reported police pin). Composed ON TOP of the map
-    // chrome like [convoyReactions]; null (no police layer / config-less build)
-    // composes nothing. Non-blocking — the overlay takes no touches.
-    policeProximity: (@Composable () -> Unit)? = null,
+    roadAlerts: (@Composable () -> Unit)? = null,
     // Crown Hunt trap-trigger pop (the mid-screen "Du körde på en Spikmatta!
     // −N KP" ReactionOverlay fired when the driver drives onto a rival's trap).
     // Composed ON TOP of the map chrome like [waveOverlay]; null (crownHuntPerks
@@ -819,9 +815,7 @@ fun MapHome(
         // composes nothing at all.
         waveOverlay?.invoke()
 
-        // Police-proximity alert pop, composed on TOP of the map chrome so it is
-        // never hidden behind a control. Null (no police layer) composes nothing.
-        policeProximity?.invoke()
+        roadAlerts?.invoke()
 
         // Crown Hunt trap-trigger pop (the mid-screen "Du körde på en Spikmatta!
         // −N KP" ReactionOverlay), composed ON TOP of the map chrome so it is never

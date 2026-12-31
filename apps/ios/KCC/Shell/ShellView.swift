@@ -363,6 +363,7 @@ struct ShellView: View {
                 InAppNavigationScreen(destination: destination,
                     location: InAppNavigationFactory.location(default: locationProvider),
                     service: InAppNavigationFactory.service(),
+                    alertOverlay: { AnyView(roadAlerts(guidance: $0)) },
                     onFinish: { navigationDestination = nil })
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(KccTheme.page, ignoresSafeAreaEdges: .all)
@@ -583,8 +584,10 @@ struct ShellView: View {
             centerMapReading(selection)
         }
         .onChange(of: roadCameraCoordinator?.selectedCamera?.id) { _, id in
-            if case .camera = mapReadingSelection {
-                mapReadingSelection = id.map { .camera($0) }
+            if let id {
+                mapReadingSelection = .camera(id)
+            } else if case .camera = mapReadingSelection {
+                mapReadingSelection = nil
             }
         }
         .onChange(of: incidentMapCoordinator?.selectedIncident?.id) { _, id in
@@ -1076,14 +1079,9 @@ struct ShellView: View {
                     )
                 }
             }
-            .overlay(alignment: .top) {
-                if mapHomeChromeVisible,
-                   incidentMapCoordinator?.proximityAlert != nil {
-                    PoliceProximityBanner {
-                        incidentMapCoordinator?.dismissProximityAlert()
-                    }
-                    .padding(.horizontal, KccSpacing.s4)
-                    .padding(.top, KccSpacing.s12 + KccSpacing.s12)
+            .overlay(alignment: .topLeading) {
+                if mapHomeChromeVisible, navigationDestination == nil, mapReadingSelection == nil {
+                    roadAlerts(guidance: nil)
                 }
             }
             .overlay {
@@ -1094,15 +1092,34 @@ struct ShellView: View {
             .eraseToAnyView()
     }
 
+    @ViewBuilder
+    private func roadAlerts(guidance: (any InAppGuidanceSession)?) -> some View {
+        if let coordinator = incidentMapCoordinator, scenePhase == .active,
+           mapLayerPreferences.trafficAlertsEnabled || mapLayerPreferences.cameraLayers.contains(.speed) {
+            RoadAlertHost(coordinator: coordinator, cameras: roadCameraCoordinator,
+                          mode: mapSurface.mapMode, guidance: guidance)
+        }
+    }
+
+    private var roadDataActive: Bool {
+        foregroundMapWorkActive || (navigationDestination != nil && scenePhase == .active)
+    }
+
     private var mapContent: AnyView {
         mapOverlayWithWaves
             .task(id: roadCameraLifecycleKey) {
                 guard let roadCameraCoordinator else { return }
-                guard foregroundMapWorkActive else { roadCameraCoordinator.stop(); return }
+                guard roadDataActive else { roadCameraCoordinator.stop(); return }
                 await roadCameraCoordinator.refresh(enabledTypes: mapLayerPreferences.cameraLayers)
             }
             .task(id: incidentMapLifecycleKey) {
-                guard foregroundMapWorkActive, let incidentMapCoordinator else { return }
+                guard roadDataActive, let incidentMapCoordinator else { return }
+                #if DEBUG
+                if ConfiglessMapMarkerFixture.showsRoadAlert {
+                    incidentMapCoordinator.installAlertFixture(surface: mapSurface)
+                    return
+                }
+                #endif
                 incidentMapCoordinator.start(
                     surface: mapSurface,
                     provider: locationProvider
@@ -2891,7 +2908,7 @@ struct ShellView: View {
         let incidentMap = IncidentMapCoordinator(
             incidentRepository: FirebaseIncidentRepository.createIfAvailable(),
             policeRepository: FirebasePoliceRepository.createIfAvailable(),
-            currentUid: uid
+            currentUid: uid, alertDefaults: .standard
         )
         incidentMap.setTrafficAlertsEnabled(mapLayerPreferences.trafficAlertsEnabled)
         incidentMap.setIncidentMaxAge(mapLayerPreferences.incidentMaxAge)
@@ -3313,12 +3330,12 @@ struct ShellView: View {
     }
 
     private var roadCameraLifecycleKey: String {
-        "\(signedInUid ?? "unavailable")|\(foregroundMapWorkActive)|\(roadCameraCoordinator != nil)|"
+        "\(signedInUid ?? "unavailable")|\(roadDataActive)|\(roadCameraCoordinator != nil)|"
             + mapLayerPreferences.cameraLayers.map(\.rawValue).sorted().joined(separator: ",")
     }
 
     private var incidentMapLifecycleKey: String {
-        "\(signedInUid ?? "unavailable")|\(incidentMapCoordinator == nil ? "off" : "on")|\(foregroundMapWorkActive)"
+        "\(signedInUid ?? "unavailable")|\(incidentMapCoordinator == nil ? "off" : "on")|\(roadDataActive)"
     }
 
     private func updateCrownMapLocation(_ coordinator: CrownHuntMapCoordinator) {

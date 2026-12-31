@@ -11,6 +11,20 @@ final class ShellSmokeTests: XCTestCase {
     }
 
     #if DEBUG
+    func testRoadAlertShowsExactReportOnMap() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KCCUITestRoadAlert", "-AppleLanguages", "(sv)", "-AppleLocale", "sv_SE"]
+        app.launch()
+        let show = app.buttons["roadAlert.showPlace"]
+        XCTAssertTrue(show.waitForExistence(timeout: 20))
+        XCTAssertTrue(show.isHittable)
+        attach(app, name: "road-alert-before")
+        show.tap()
+        XCTAssertTrue(app.staticTexts["E6 · Fjärås"].waitForExistence(timeout: 8))
+        XCTAssertFalse(show.exists)
+        attach(app, name: "road-alert-place")
+    }
+
     func testNewMessageKeepsFriendsLoadedAcrossInboxRedrawsAndReopening() {
         let app = XCUIApplication()
         app.launchArguments = ["-KCCUITestNewDialogue", "-AppleLanguages", "(sv)", "-AppleLocale", "sv_SE"]

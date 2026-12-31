@@ -78,6 +78,7 @@ fun TurnByTurnNavScreen(
     @Suppress("UNUSED_PARAMETER") incidentsLayerEnabled: Boolean = true,
     @Suppress("UNUSED_PARAMETER") onIncidentsLayerEnabledChange: (Boolean) -> Unit = {},
     @Suppress("UNUSED_PARAMETER") incidentMarkers: List<MapIncidentMarker> = emptyList(),
+    @Suppress("UNUSED_PARAMETER") roadAlerts: (@Composable (List<LatLng>) -> Unit)? = null,
     @Suppress("UNUSED_PARAMETER") onQueryViewport: ((MapQueryViewport?) -> Unit)? = null,
     @Suppress("UNUSED_PARAMETER") trafikverketDataShown: Boolean = false,
     @Suppress("UNUSED_PARAMETER") trafficEnabled: Boolean = false,

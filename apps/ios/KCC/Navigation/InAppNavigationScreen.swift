@@ -4,12 +4,15 @@ import UIKit
 struct InAppNavigationScreen: View {
     let destination: PlaceSuggestion
     let onFinish: () -> Void
+    let alertOverlay: ((any InAppGuidanceSession) -> AnyView)?
     @Environment(\.openURL) private var openURL
     @State private var coordinator: InAppNavigationCoordinator
 
     init(destination: PlaceSuggestion, location: any LocationProvider,
          service: any InAppNavigationService = MapboxInAppNavigationService(),
+         alertOverlay: ((any InAppGuidanceSession) -> AnyView)? = nil,
          onFinish: @escaping () -> Void) {
+        self.alertOverlay = alertOverlay
         self.destination = destination
         self.onFinish = onFinish
         _coordinator = State(initialValue: InAppNavigationCoordinator(location: location, service: service))
@@ -20,6 +23,7 @@ struct InAppNavigationScreen: View {
             if let session = coordinator.session {
                 GuidanceController(session: session)
                     .ignoresSafeArea()
+                    .overlay(alignment: .topLeading) { alertOverlay?(session) }
             } else {
                 NavigationStack {
                     VStack(spacing: KccSpacing.s4) {

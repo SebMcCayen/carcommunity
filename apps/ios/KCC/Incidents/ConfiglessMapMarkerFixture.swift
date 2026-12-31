@@ -5,6 +5,9 @@ import FirebaseCore
 /// Real marker badges directly underneath the shell controls, without network,
 /// a renderer token or a production account. Absent from shipping builds.
 struct ConfiglessMapMarkerFixture: View {
+    static var showsRoadAlert: Bool {
+        FirebaseApp.app() == nil && ProcessInfo.processInfo.arguments.contains("-KCCUITestRoadAlert")
+    }
     static var isEnabled: Bool {
         FirebaseApp.app() == nil && ProcessInfo.processInfo.arguments.contains("-KCCUITestMapMarkers")
     }

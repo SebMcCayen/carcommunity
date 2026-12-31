@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Same persisted names, limits and legacy fallback as Android.
@@ -287,26 +288,192 @@ enum IncidentLayerPresentation {
     }
 }
 
-enum PoliceProximity {
-    static let alertRadiusMeters = 500.0
+struct RoadAlert: Equatable, Identifiable {
+    let id: String
+    let type: IncidentType? // nil is a fixed speed camera
+    let point: MapPoint
+    var bearing: Double?
+    var road: String?
+    var meters = 0
 
-    static func newAlerts(
-        driver: LocationFix?,
-        pins: [PoliceReport],
-        alreadyAlerted: Set<String>,
-        now: Date = Date()
-    ) -> [PoliceReport] {
-        guard let driver, driver.latitude.isFinite, driver.longitude.isFinite else { return [] }
-        var seen = alreadyAlerted
-        return pins.filter { pin in
-            guard !pin.mine, pin.isLive(at: now), !seen.contains(pin.id),
-                  pin.latitude.isFinite, pin.longitude.isFinite else { return false }
-            let close = IncidentViewport.distanceMeters(
-                latitude1: driver.latitude, longitude1: driver.longitude,
-                latitude2: pin.latitude, longitude2: pin.longitude
-            ) <= alertRadiusMeters
-            if close { seen.insert(pin.id) }
-            return close
+    var priority: Int {
+        switch type {
+        case .accident, .roadClosed: 0
+        case .hazard: 1
+        case .roadwork: 2
+        case .police, nil: 3
+        }
+    }
+
+    var title: String { NSLocalizedString(type?.titleKey ?? "roadAlert.speedCamera", comment: "") }
+    var distance: String {
+        if meters < 1000 { return "\(meters) m" }
+        return (Double(meters) / 1000).formatted(.number.precision(.fractionLength(1))) + " km"
+    }
+
+    static func roadNumber(_ text: String?) -> String? {
+        guard let text, let range = text.range(
+            of: #"(?i)\b(E\s?[0-9]{1,3}|(?:väg|road|rv)\s+[0-9]{1,4})\b"#, options: .regularExpression
+        ) else { return nil }
+        return String(text[range]).uppercased().replacingOccurrences(of: "E ", with: "E")
+    }
+}
+
+/// Local tangent plane in metres. Only the next two kilometres are considered.
+struct RoadCorridor {
+    private struct Vector {
+        let east: Double
+        let north: Double
+        var length: Double { hypot(east, north) }
+        var heading: Double { atan2(east, north) * 180 / .pi }
+        func dot(_ v: Self) -> Double { east * v.east + north * v.north }
+        static func - (lhs: Self, rhs: Self) -> Self {
+            Self(east: lhs.east - rhs.east, north: lhs.north - rhs.north)
+        }
+    }
+
+    private struct Segment {
+        let start: Vector
+        let axis: Vector
+        let offset: Double
+        func project(_ point: Vector) -> (along: Double, gap: Double) {
+            let fromStart = point - start
+            let t = min(1, max(0, fromStart.dot(axis) / axis.dot(axis)))
+            let gap = hypot(fromStart.east - t * axis.east, fromStart.north - t * axis.north)
+            return (offset + t * axis.length, gap)
+        }
+    }
+
+    private let fix: LocationFix
+    private let heading: Double
+    private let limit: Double
+    private let guided: Bool
+    private var segments: [Segment] = []
+
+    init?(fix: LocationFix, now: Date, route: [MapPoint]?) {
+        guard (-2...10).contains(now.timeIntervalSince(fix.timestamp)),
+              let accuracy = fix.accuracyMeters, (0...35).contains(accuracy),
+              let speed = fix.speedMetersPerSecond, (2...100).contains(speed),
+              let course = fix.headingDegrees, (0...360).contains(course) else { return nil }
+        self.fix = fix
+        heading = course
+        limit = min(2000, max(150, speed * 45))
+        guided = route != nil
+        guard let route else { return }
+        let origin = Vector(east: 0, north: 0)
+        var closest = 45.0
+        var index: Int?
+        var along = 0.0
+        for n in route.indices.dropFirst() {
+            let start = vector(route[n - 1])
+            let axis = vector(route[n]) - start
+            guard axis.length > 0.1, Self.aligned(axis.heading, course) else { continue }
+            let match = Segment(start: start, axis: axis, offset: 0).project(origin)
+            if match.gap < closest {
+                closest = match.gap
+                index = n
+                along = match.along
+            }
+        }
+        guard let index else { return nil }
+        var offset = -along
+        for n in index..<route.count {
+            let start = vector(route[n - 1])
+            let axis = vector(route[n]) - start
+            guard axis.length > 0.1 else { continue }
+            segments.append(Segment(start: start, axis: axis, offset: offset))
+            offset += axis.length
+            if offset > 2040 { break }
+        }
+    }
+
+    private func vector(_ point: MapPoint) -> Vector {
+        Vector(east: (point.longitude - fix.longitude) * 111_195 * cos(fix.latitude * .pi / 180),
+               north: (point.latitude - fix.latitude) * 111_195)
+    }
+
+    private static func aligned(_ a: Double, _ b: Double) -> Bool {
+        cos((a - b) * .pi / 180) > 0.5
+    }
+
+    func match(_ item: RoadAlert, active: Bool) -> RoadAlert? {
+        let point = vector(item.point)
+        let range = active ? 2000 : limit
+        guard point.length <= range + 25 else { return nil }
+        var distance: Double
+        var course = heading
+        if guided {
+            var gap = 22.0
+            distance = -1
+            for segment in segments {
+                let match = segment.project(point)
+                if match.gap < gap {
+                    gap = match.gap
+                    course = segment.axis.heading
+                    distance = match.along
+                }
+            }
+        } else {
+            // Free driving: require a narrow forward corridor, never a radius alone.
+            let radians = heading * .pi / 180
+            distance = point.east * sin(radians) + point.north * cos(radians)
+            let lateral = abs(point.east * cos(radians) - point.north * sin(radians))
+            guard lateral <= min(32, 12 + distance * 0.025) else { return nil }
+        }
+        guard distance > 0, distance <= range else { return nil }
+        // Trafikverket Bearing points from camera towards approaching traffic.
+        if let bearing = item.bearing, !Self.aligned(bearing, course + 180) { return nil }
+        var result = item
+        result.meters = max(1, Int(distance.rounded()))
+        return result
+    }
+}
+
+/// One display per drive. Persist opaque identifiers only, never fixes or route geometry.
+struct RoadAlertQueue {
+    private(set) var current: RoadAlert?
+    private(set) var shownAt = Date.distantPast
+    private var seen = Set<String>()
+    private var lastMoving = Date.distantPast
+    private var saved = Date.distantPast
+    private let defaults: UserDefaults?
+    private let key: String
+
+    init(uid: String?, defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        key = "roadAlert." + Self.digest(uid ?? "")
+        seen = Set(defaults?.stringArray(forKey: key) ?? [])
+        lastMoving = defaults?.object(forKey: key + ".moving") as? Date ?? .distantPast
+        saved = lastMoving
+    }
+
+    private static func digest(_ value: String) -> String {
+        Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
+    }
+
+    mutating func dismiss() { current = nil }
+
+    mutating func update(_ candidates: [RoadAlert], now: Date, moving: Bool) {
+        if now.timeIntervalSince(lastMoving) >= 1800 || now < lastMoving {
+            seen.removeAll()
+            current = nil
+        }
+        if moving { lastMoving = now }
+        if let id = current?.id {
+            current = now.timeIntervalSince(shownAt) < 15 ? candidates.first { $0.id == id } : nil
+        }
+        let next = candidates.filter { item in
+            item.priority < (current?.priority ?? Int.max) && !seen.contains(Self.digest(item.id))
+        }.min { ($0.priority, $0.meters, $0.id) < ($1.priority, $1.meters, $1.id) }
+        if let next {
+            current = next
+            shownAt = now
+            seen.insert(Self.digest(next.id))
+        }
+        if next != nil || lastMoving.timeIntervalSince(saved) > 60 {
+            saved = lastMoving
+            defaults?.set(Array(seen), forKey: key)
+            defaults?.set(lastMoving, forKey: key + ".moving")
         }
     }
 }

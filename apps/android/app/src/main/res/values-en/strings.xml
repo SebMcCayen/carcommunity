@@ -2013,6 +2013,9 @@
     <string name="turnByTurn_resumeBody">You were navigating to %1$s. Continue where you left off?</string>
     <string name="turnByTurn_resumeConfirm">Continue</string>
     <string name="turnByTurn_resumeDismiss">Dismiss</string>
+    <string name="roadAlert_showPlace">Show place</string>
+    <string name="roadAlert_speedCamera">Speed camera</string>
+    <string name="roadAlert_unavailable">This alert is no longer active.</string>
     <string name="policeAlert_caption">Police nearby!</string>
     <string name="reactionOverlay_dismissAlert">Dismiss alert</string>
     <string name="police_sheetTitle">Police</string>

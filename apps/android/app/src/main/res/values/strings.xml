@@ -2013,6 +2013,9 @@
     <string name="turnByTurn_resumeBody">Du navigerade till %1$s. Vill du fortsätta där du var?</string>
     <string name="turnByTurn_resumeConfirm">Fortsätt</string>
     <string name="turnByTurn_resumeDismiss">Avvisa</string>
+    <string name="roadAlert_showPlace">Visa plats</string>
+    <string name="roadAlert_speedCamera">Fartkamera</string>
+    <string name="roadAlert_unavailable">Händelsen är inte längre aktuell.</string>
     <string name="policeAlert_caption">Polis i närheten!</string>
     <string name="reactionOverlay_dismissAlert">Stäng varningen</string>
     <string name="police_sheetTitle">Polis</string>

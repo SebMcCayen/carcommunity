@@ -462,7 +462,9 @@ import com.kungsbackacarcommunity.app.shell.MapEventMarker
 import com.kungsbackacarcommunity.app.police.PoliceController
 import com.kungsbackacarcommunity.app.police.PoliceDetailsSheet
 import com.kungsbackacarcommunity.app.police.PoliceMapMarkers
-import com.kungsbackacarcommunity.app.police.PoliceProximityHost
+import com.kungsbackacarcommunity.app.incidents.AlertSources
+import com.kungsbackacarcommunity.app.incidents.RoadAlertHost
+import com.kungsbackacarcommunity.app.incidents.cachedAlertFix
 import com.kungsbackacarcommunity.app.police.PoliceReport
 import com.kungsbackacarcommunity.app.police.PoliceRepository
 import com.kungsbackacarcommunity.app.police.PoliceVerifyOutcome
@@ -1523,7 +1525,7 @@ fun AuthenticatedApp(
             // same incident marker layer (PoliceMapMarkers → a distinct red police
             // badge, namespaced ids) so no second Mapbox annotation layer is added,
             // and used to fire the mid-screen ReactionOverlay when the driver comes
-            // close (PoliceProximityHost, mounted below). Guarded → null in a
+            // close (RoadAlertHost, mounted below). Guarded → null in a
             // config-less/CI build, which simply omits the layer + alert.
             val policeController =
                 remember(context) { PoliceController.createIfAvailable(context) }
@@ -2351,17 +2353,7 @@ fun AuthenticatedApp(
             LaunchedEffect(selectedTab, incidentController, incidentsLayerEnabled, mapSurface) {
                 val controller = incidentController ?: return@LaunchedEffect
                 if (selectedTab != ShellTab.Map || !incidentsLayerEnabled) return@LaunchedEffect
-                // Query around the MAP CAMERA CENTRE, not only a GPS fix. The map
-                // opens on the fixed default camera (Kungsbacka) and pans/follows
-                // the user from there, so its centre is ALWAYS available — whereas
-                // a GPS fix can be absent for the whole session (permission
-                // denied, indoors, emulator, or just the first seconds). Polling
-                // on the GPS fix alone left the shared incidents layer BLANK in
-                // exactly those cases, even though incidents (including the
-                // Trafikverket imports) exist in the DB around the visible area.
-                // The one-shot GPS read is the fallback: it covers the brief
-                // window before the real surface emits its first camera event, and
-                // the camera-less stub (config-less / CI).
+                // While moving keep the warning horizon around the driver, even during map pans.
                 val appContext = context.applicationContext
                 controller.pollNearby(
                     // Radius follows the visible viewport (clamped server-side to
@@ -2370,11 +2362,11 @@ fun AuthenticatedApp(
                     // is the map the user is actually looking at, and the shell
                     // camera behind it is frozen.
                     radiusProvider = {
-                        navQueryViewport.value?.radiusMeters
-                            ?: mapSurface.visibleRadiusMeters()
+                        (navQueryViewport.value?.radiusMeters ?: mapSurface.visibleRadiusMeters() ?: 15_000.0)
+                            .coerceAtLeast(3000.0)
                     },
                     centerProvider = {
-                        navQueryViewport.value?.let { viewport ->
+                        cachedAlertFix(appContext)?.point ?: navQueryViewport.value?.let { viewport ->
                             LatLng(
                                 longitude = viewport.longitude,
                                 latitude = viewport.latitude,
@@ -2392,26 +2384,18 @@ fun AuthenticatedApp(
                 )
             }
 
-            // Keep the police-pin layer LIVE around the visible map, so both the
-            // markers AND the proximity alert see freshly-reported police. Anchored
-            // to the same camera centre + radius as the incident poll (the nav
-            // viewport wins while navigating, then the shell camera, then a GPS
-            // fallback). Its OWN keep-alive poll (no shared requery channel — a
-            // ReceiveChannel has a single consumer, which the incident poll owns);
-            // police pins are short-TTL and the 15 s keep-alive surfaces new ones.
-            // Deliberately NOT gated on the traffic-alerts toggle: a police alert is
-            // a safety cue that must fire whether or not the incident layer is shown.
-            LaunchedEffect(selectedTab, policeController, mapSurface) {
+            // Police observations use the same traffic preference as other incidents.
+            LaunchedEffect(selectedTab, policeController, mapSurface, incidentsLayerEnabled) {
                 val controller = policeController ?: return@LaunchedEffect
-                if (selectedTab != ShellTab.Map) return@LaunchedEffect
+                if (selectedTab != ShellTab.Map || !incidentsLayerEnabled) return@LaunchedEffect
                 val appContext = context.applicationContext
                 controller.pollNearby(
                     radiusProvider = {
-                        navQueryViewport.value?.radiusMeters
-                            ?: mapSurface.visibleRadiusMeters()
+                        (navQueryViewport.value?.radiusMeters ?: mapSurface.visibleRadiusMeters() ?: 15_000.0)
+                            .coerceAtLeast(3000.0)
                     },
                     centerProvider = {
-                        navQueryViewport.value?.let { viewport ->
+                        cachedAlertFix(appContext)?.point ?: navQueryViewport.value?.let { viewport ->
                             LatLng(longitude = viewport.longitude, latitude = viewport.latitude)
                         } ?: mapSurface.cameraSnapshot.value?.let { snapshot ->
                             LatLng(longitude = snapshot.longitude, latitude = snapshot.latitude)
@@ -5840,32 +5824,11 @@ fun AuthenticatedApp(
                         null
                     }
 
-                // Police-proximity mid-screen alert, composed over the map like the
-                // convoy reactions. REUSES the same ReactionOverlay + police visuals,
-                // driven here by MAP PROXIMITY to user-reported police pins. Always
-                // present when the police layer is available (not convoy-gated); the
-                // host itself renders nothing until the driver comes near a live pin.
-                val policeProximitySlot: (@Composable () -> Unit)? =
-                    if (policeController != null) {
-                        {
-                            val proximityContext = context.applicationContext
-                            PoliceProximityHost(
-                                pins = nearbyPolice,
-                                // lastKnown (NOT currentFix): the monitor ticks every
-                                // few seconds, and forcing a fresh getCurrentLocation
-                                // each tick would churn battery/CPU in a driving app.
-                                // With the map open the Mapbox location component is
-                                // already requesting updates, so the cached fix stays
-                                // current; lastKnown also falls back to a single fresh
-                                // fix only when there is no cache at all.
-                                locationProvider = {
-                                    CurrentLocation.lastKnown(proximityContext)
-                                },
-                            )
-                        }
-                    } else {
-                        null
-                    }
+                val alertSources = AlertSources(uid, incidentsLayerEnabled, visibleIncidents,
+                    nearbyPolice, roadCameraLayers.cameras, roadCameraLayers.speedEnabled)
+                val roadAlertSlot: @Composable (List<LatLng>?) -> Unit = { route ->
+                    RoadAlertHost(alertSources, mapSurface, route)
+                }
 
                 // The one true way out of navigation: tears down the nav view AND
                 // forgets the persisted record, so a user-confirmed exit can never
@@ -6018,6 +5981,7 @@ fun AuthenticatedApp(
                         // up with the driver instead of with the stood-down shell
                         // map. Cleared to null on exit.
                         onQueryViewport = { navQueryViewport.value = it },
+                        roadAlerts = roadAlertSlot,
                         trafikverketDataShown = trafikverketDataShown,
                         trafficEnabled = mapTrafficOn,
                         onTrafficEnabledChange = { mapSurface.setTrafficEnabled(it) },
@@ -6698,10 +6662,7 @@ fun AuthenticatedApp(
                                     // no WaveRepository (config-less / CI build).
                                     waveControl = waveControlSlot,
                                     waveOverlay = waveOverlaySlot,
-                                    // Police-proximity mid-screen alert, driven by
-                                    // nearby user-reported police pins. Null when the
-                                    // police layer is unavailable (config-less build).
-                                    policeProximity = policeProximitySlot,
+                                    roadAlerts = { if (tappedIncidentId == null) roadAlertSlot(null) },
                                     // Crown Hunt trap-trigger pop ("Du körde på en
                                     // Spikmatta! −N KP") + the paired vibration, driven
                                     // by the per-victim perkDrainEvents inbox. Null until

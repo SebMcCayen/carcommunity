@@ -3,6 +3,34 @@ import XCTest
 
 @MainActor
 final class RoadCameraTests: XCTestCase {
+    func testSpeedAlertIsIndependentOfTrafficAndShowsTheMatchingDirection() async {
+        let repo = CameraStub()
+        repo.catalogCameras = [siteCamera("away", direction: 0, type: .speed),
+                               siteCamera("toward", direction: 180, type: .speed),
+                               siteCamera("weather", direction: nil),
+                               siteCamera("photo", direction: nil, type: .traffic)]
+        let cameras = RoadCameraMapCoordinator(repository: repo)
+        await cameras.refresh(enabledTypes: [.speed, .traffic, .roadCondition])
+        let provider = StubLocationProvider(authorization: .whileInUse)
+        let surface = StubMapSurface(initialState: .loaded, autoLoad: false)
+        let coordinator = IncidentMapCoordinator(incidentRepository: nil, policeRepository: nil, currentUid: "me")
+        coordinator.setTrafficAlertsEnabled(false)
+        coordinator.start(surface: surface, provider: provider)
+        defer { coordinator.stop() }
+        provider.emitFix(LocationFix.of(latitude: 57.445, longitude: 12.09, timestamp: Date(),
+            accuracyMeters: 5, headingDegrees: 0, speedMetersPerSecond: 20)!)
+        let end = Date().addingTimeInterval(2)
+        while coordinator.latestFix == nil && Date() < end { await Task.yield() }
+        coordinator.evaluateAlerts(cameras: cameras, route: nil)
+        XCTAssertEqual(coordinator.alerts.current?.id, "camera:toward")
+        XCTAssertNotNil(coordinator.showPlace("camera:toward", cameras: cameras, previewOnly: false))
+        XCTAssertEqual(cameras.selectedCamera?.id, "toward")
+        await cameras.refresh(enabledTypes: [.traffic, .roadCondition])
+        XCTAssertNil(coordinator.resolveAlert("camera:toward", cameras: cameras))
+        coordinator.evaluateAlerts(cameras: cameras, route: nil)
+        XCTAssertNil(coordinator.alerts.current)
+    }
+
     private func directory() -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("RoadCameraTests-" + UUID().uuidString)
     }

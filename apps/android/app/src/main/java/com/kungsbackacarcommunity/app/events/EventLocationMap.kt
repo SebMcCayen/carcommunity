@@ -113,43 +113,48 @@ fun EventLocationMap(
                 .semantics { contentDescription = mapDesc }
                 .testTag(EVENT_MAP_EMBEDDED_TAG),
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                val token = context.getString(R.string.mapbox_access_token)
-                if (token.isNotBlank()) {
-                    MapboxOptions.accessToken = token
-                }
-                MapView(context).apply {
-                    runCatching { scalebar.updateSettings { enabled = false } }
-                    runCatching { compass.updateSettings { enabled = false } }
-                    // Static thumbnail: turn OFF the MapView's own touch handling so
-                    // the parent `clickable` reliably receives the tap-to-expand.
-                    runCatching {
-                        gestures.updateSettings {
-                            scrollEnabled = false
-                            pinchToZoomEnabled = false
-                            rotateEnabled = false
-                            pitchEnabled = false
-                            doubleTapToZoomInEnabled = false
-                            doubleTouchToZoomOutEnabled = false
-                            quickZoomEnabled = false
-                        }
-                    }
-                    runCatching {
-                        mapboxMap.setCamera(
-                            cameraOptions {
-                                center(Point.fromLngLat(point.longitude, point.latitude))
-                                zoom(EventMapPresentation.MARKER_ZOOM)
-                            },
-                        )
-                    }
-                    mapboxMap.loadStyle(Style.STANDARD) { _ -> drawEventMarker(this, point) }
-                }
-            },
-            onRelease = { mapView -> runCatching { mapView.onDestroy() } },
-        )
+        StaticLocationMap(point, Modifier.fillMaxSize())
     }
+}
+
+@Composable
+internal fun StaticLocationMap(point: LatLng, modifier: Modifier) {
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            val token = context.getString(R.string.mapbox_access_token)
+            if (token.isNotBlank()) {
+                MapboxOptions.accessToken = token
+            }
+            MapView(context).apply {
+                runCatching { scalebar.updateSettings { enabled = false } }
+                runCatching { compass.updateSettings { enabled = false } }
+                // Static thumbnail: turn OFF the MapView's own touch handling so
+                // the parent `clickable` reliably receives the tap-to-expand.
+                runCatching {
+                    gestures.updateSettings {
+                        scrollEnabled = false
+                        pinchToZoomEnabled = false
+                        rotateEnabled = false
+                        pitchEnabled = false
+                        doubleTapToZoomInEnabled = false
+                        doubleTouchToZoomOutEnabled = false
+                        quickZoomEnabled = false
+                    }
+                }
+                runCatching {
+                    mapboxMap.setCamera(
+                        cameraOptions {
+                            center(Point.fromLngLat(point.longitude, point.latitude))
+                            zoom(EventMapPresentation.MARKER_ZOOM)
+                        },
+                    )
+                }
+                mapboxMap.loadStyle(Style.STANDARD) { _ -> drawEventMarker(this, point) }
+            }
+        },
+        onRelease = { mapView -> runCatching { mapView.onDestroy() } },
+    )
 }
 
 /**
