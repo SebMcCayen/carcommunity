@@ -28,7 +28,7 @@
     "uuid@<11.1.1": "^11.1.1",
     "@opentelemetry/core@<2.8.0": "^2.8.0",
     "fast-xml-parser@<5.12.1": "^5.12.1",
-    "js-yaml": "4.3.2",
+    "js-yaml": "4.4.0",
     "postcss": "8.5.28",
     "proxy-addr@<2.0.8": "2.0.8",
     "@modelcontextprotocol/sdk@<1.32.1": "1.32.1",
