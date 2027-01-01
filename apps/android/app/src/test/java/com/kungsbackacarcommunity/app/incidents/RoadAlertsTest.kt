@@ -32,7 +32,7 @@ class RoadAlertsTest {
         val bend = LatLng(12.07, 57.482)
         val end = LatLng(12.074, 57.482)
         val roads = listOf(Street(fix.point, bend), Street(bend, end), Street(bend, ahead))
-        val guidance = RoadCorridor(fix, listOf(fix.point, bend, end), roads)
+        val guidance = RoadCorridor(fix, listOf(fix.point, bend, bend, end), roads)
         assertNotNull(guidance.match(crash.copy(point = end)))
         assertNull(guidance.match(crash))
         assertNull(RoadCorridor(fix, emptyList(), roads).match(crash))
@@ -81,6 +81,9 @@ class RoadAlertsTest {
         assertNotNull(path.match(crash.copy(point = east.b)))
         assertTrue(runCatching { StreetTile(0,0).decode(byteArrayOf(26,99)) }.isFailure)
         assertTrue(StreetTile.needed(fix, emptyList()).isEmpty())
+        val slow = fix.copy(speed = 3.0)
+        assertTrue(StreetTile.needed(slow, listOf(crash)).isEmpty())
+        assertTrue(StreetTile.needed(slow, listOf(crash), crash.id).isNotEmpty())
     }
 
     @Test fun deadlinesRotateThreeAlertsBeforePassingAtNinetyKph() {

@@ -18,15 +18,16 @@ internal data class StreetTile(val x: Int, val y: Int) {
                 floor((1 - asinh(tan(lat)) / PI) / 2 * SIDE).toInt())
         }
 
-        fun needed(fix: AlertFix, alerts: List<RoadAlert>): Set<StreetTile> {
+        fun needed(fix: AlertFix, alerts: List<RoadAlert>, active: String? = null): Set<StreetTile> {
             val home = at(fix.point)
             val tiles = linkedSetOf<StreetTile>()
             val east = 111195 * cos(Math.toRadians(fix.point.latitude))
             val radius = (fix.speed * 45).coerceIn(150.0, 2000.0) + 35
             for (alert in alerts) {
                 val p = alert.point
+                val limit = if (alert.id == active) 2035.0 else radius
                 if (hypot((p.longitude - fix.point.longitude) * east,
-                        (p.latitude - fix.point.latitude) * 111195) > radius) continue
+                        (p.latitude - fix.point.latitude) * 111195) > limit) continue
                 val end = at(p)
                 tiles.add(home)
                 tiles.add(end)
@@ -178,9 +179,11 @@ internal class StreetTiles(private val token: String) {
     private val cache = linkedMapOf<StreetTile, Entry>()
     private val loading = mutableSetOf<StreetTile>()
 
-    fun snapshot(scope: CoroutineScope, fix: AlertFix, items: List<RoadAlert>, now: Long): List<Street> {
+    fun covers(point: LatLng) = !cache[StreetTile.at(point)]?.roads.isNullOrEmpty()
+
+    fun snapshot(scope: CoroutineScope, fix: AlertFix, items: List<RoadAlert>, now: Long, active: String?): List<Street> {
         if (token.isBlank()) return emptyList()
-        val needed = StreetTile.needed(fix, items)
+        val needed = StreetTile.needed(fix, items, active)
         cache.entries.removeAll { it.value.until <= now }
         for (tile in needed) {
             if (loading.size >= 3) break
@@ -217,7 +220,7 @@ internal class StreetTiles(private val token: String) {
                 } finally { loading.remove(tile) }
             }
         }
-        if (cache[StreetTile.at(fix.point)] == null) return emptyList()
+        if (!covers(fix.point)) return emptyList()
         return needed.flatMap { cache[it]?.roads.orEmpty() }
     }
 }

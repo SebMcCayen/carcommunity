@@ -12,14 +12,15 @@ struct StreetTile: Hashable, Sendable {
                           y: Int(floor((1 - asinh(tan(lat)) / .pi) / 2 * side)))
     }
 
-    static func needed(fix: LocationFix, alerts: [RoadAlert]) -> [StreetTile] {
+    static func needed(fix: LocationFix, alerts: [RoadAlert], active: String? = nil) -> [StreetTile] {
         let home = at(MapPoint(longitude: fix.longitude, latitude: fix.latitude))
         var tiles: [StreetTile] = []
         let east = 111195 * cos(fix.latitude * .pi / 180)
         let radius = min(2000, max(150, (fix.speedMetersPerSecond ?? 0) * 45)) + 35
         for alert in alerts {
             let p = alert.point
-            guard hypot((p.longitude - fix.longitude) * east, (p.latitude - fix.latitude) * 111195) <= radius else { continue }
+            let limit = alert.id == active ? 2035.0 : radius
+            guard hypot((p.longitude - fix.longitude) * east, (p.latitude - fix.latitude) * 111195) <= limit else { continue }
             let end = at(p)
             if tiles.isEmpty { tiles.append(home) }
             if !tiles.contains(end) { tiles.append(end) }
@@ -207,9 +208,11 @@ final class StreetTiles {
         session.invalidateAndCancel()
     }
 
-    func snapshot(fix: LocationFix, items: [RoadAlert], now: Date) -> [Street] {
+    func covers(_ point: MapPoint) -> Bool { cache[StreetTile.at(point)]?.roads.isEmpty == false }
+
+    func snapshot(fix: LocationFix, items: [RoadAlert], now: Date, active: String?) -> [Street] {
         guard let token = MapboxConfiguration.accessToken() else { return [] }
-        let needed = StreetTile.needed(fix: fix, alerts: items)
+        let needed = StreetTile.needed(fix: fix, alerts: items, active: active)
         cache = cache.filter { $0.value.until > now }
         for tile in needed {
             if loading.count >= 3 { break }
@@ -227,7 +230,7 @@ final class StreetTiles {
                 }
             }
         }
-        guard let home = needed.first, cache[home] != nil else { return [] }
+        guard let home = needed.first, cache[home]?.roads.isEmpty == false else { return [] }
         return needed.flatMap { cache[$0]?.roads ?? [] }
     }
 

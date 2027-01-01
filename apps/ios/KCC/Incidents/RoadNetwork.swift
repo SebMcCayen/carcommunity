@@ -137,7 +137,7 @@ struct RoadCorridor {
             var best = 6.0
             var start: Int?
             var offset = 0.0
-            for (a,b) in zip(route, route.dropFirst()) {
+            for (a,b) in zip(route, route.dropFirst()) where a != b {
                 let candidate = edge(Street(a: a, b: b, oneWay: true))
                 legs.append(candidate)
                 guard let leg = candidate, angle(leg.heading, driver.edge.heading) < 48 else { continue }

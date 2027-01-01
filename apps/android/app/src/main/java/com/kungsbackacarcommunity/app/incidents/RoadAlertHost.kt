@@ -72,6 +72,7 @@ internal fun RoadAlertHost(
 ) {
     if (!sources.trafficEnabled && !sources.speedEnabled) return
     val context = LocalContext.current
+    val mapToken = stringResource(R.string.mapbox_access_token)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latest by rememberUpdatedState(sources)
     val geometry by rememberUpdatedState(route)
@@ -82,9 +83,9 @@ internal fun RoadAlertHost(
     var pending by remember(queue) { mutableIntStateOf(0) }
     var duration by remember(queue) { mutableLongStateOf(15_000L) }
     var preview by remember(queue) { mutableStateOf<RoadAlert?>(null) }
-    LaunchedEffect(queue, lifecycle) {
+    LaunchedEffect(queue, lifecycle, mapToken) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            val tiles = StreetTiles(context.getString(R.string.mapbox_access_token))
+            val tiles = StreetTiles(mapToken)
             try {
                 while (true) {
                     val fix = location(context)
@@ -93,10 +94,11 @@ internal fun RoadAlertHost(
                         queue.dismiss()
                     } else if (preview == null) {
                         val items = latest.candidates(now, fix.point)
-                        val network = roads ?: tiles.snapshot(this, fix, items, now)
+                        val network = roads ?: tiles.snapshot(this, fix, items, now, queue.current?.id)
                         val corridor = RoadCorridor(fix, geometry, network)
                         val matches = items.mapNotNull {
-                            corridor.match(it, it.id == queue.current?.id)
+                            if (roads == null && !tiles.covers(it.point)) null
+                            else corridor.match(it, it.id == queue.current?.id)
                         }
                         queue.update(matches, now)
                     }

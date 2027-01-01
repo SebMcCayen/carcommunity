@@ -622,10 +622,15 @@ final class IncidentMapCoordinator {
                 items.append(Self.cameraAlert(camera))
             }
         }
-        var roads = tiles?.snapshot(fix: fix, items: items, now: date) ?? streets
         #if DEBUG
-        if let fixtureStreets { roads = fixtureStreets }
+        let source = fixtureStreets == nil ? tiles : nil
+        let fallback = fixtureStreets ?? streets
+        #else
+        let source = tiles
+        let fallback = streets
         #endif
+        let roads = source?.snapshot(fix: fix, items: items, now: date, active: active) ?? fallback
+        if let source { items.removeAll { !source.covers($0.point) } }
         let corridor = RoadCorridor(fix: fix, now: date, route: route, streets: roads)
         let matches = items.compactMap { corridor?.match($0, active: $0.id == active) }
         alerts.update(matches, now: date, moving: true)

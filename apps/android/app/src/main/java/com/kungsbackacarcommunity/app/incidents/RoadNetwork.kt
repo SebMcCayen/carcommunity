@@ -87,6 +87,7 @@ internal class RoadCorridor(private val fix: AlertFix, route: List<LatLng>?, str
             var offset = -start.second.along
             return buildList {
                 for (n in start.first until legs.size) {
+                    if (route[n] == route[n + 1]) continue
                     val leg = legs[n] ?: break
                     add(Step(leg, offset))
                     offset += leg.length

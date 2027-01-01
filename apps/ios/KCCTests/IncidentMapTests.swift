@@ -120,7 +120,7 @@ final class IncidentMapTests: XCTestCase {
         XCTAssertEqual(Double(matched.meters) / 20, matched.seconds, accuracy: 0.05)
         let ramp = RoadAlert(id: "b", type: .hazard, point: exit)
         XCTAssertNil(free.match(ramp, active: false))
-        let guided = RoadCorridor(fix: fix, now: now, route: [start,fork,exit], streets: roads)
+        let guided = RoadCorridor(fix: fix, now: now, route: [start,fork,fork,exit], streets: roads)
         XCTAssertNotNil(guided?.match(ramp, active: false))
         let other = Street(a: fork,b: MapPoint(longitude: 12.066,latitude: 57.484),ref: "E6")
         let split = RoadCorridor(fix: fix, now: now, route: nil, streets: [roads[0],roads[1],other])
