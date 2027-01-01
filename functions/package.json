@@ -72,7 +72,7 @@
     "@types/node": "^24.19.1",
     "@types/pngjs": "^6.0.5",
     "eslint": "^10.11.0",
-    "firebase": "^12.19.0",
+    "firebase": "^13.5.1",
     "firebase-tools": "^15.32.1",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.71.0",
