@@ -381,6 +381,8 @@
 		C78EC793D74C2F2C7A876181 /* DiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E55C149A3621F4B3F37F701 /* DiagnosticsTests.swift */; };
 		C7E93B370F325C4FA190FF70 /* MemberStatsDesignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40690ABCD24B3901D9E12733 /* MemberStatsDesignTests.swift */; };
 		C8C95B59F83CC9A25E0D06C2 /* IncidentModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D6838666A82B7A2863EFC02 /* IncidentModels.swift */; };
+		0C8BEEC3A240A4F62AC4706D /* StreetTiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = D53DDFFFF67E872FC2699CA3 /* StreetTiles.swift */; };
+		C5F2FA8A744CE83C63874F39 /* RoadNetwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0256298F853398B7B348EAB1 /* RoadNetwork.swift */; };
 		C979B991064669608C36AA4C /* ConvoyCreateModelsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B44E35601837CE687F19B99 /* ConvoyCreateModelsTests.swift */; };
 		C99F331C6ED5215CAE2535F2 /* DriveHistoryModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B59ED6EAC4BF320974FFAD6 /* DriveHistoryModels.swift */; };
 		C9EB9AFEE9024C2136112616 /* FirebaseBootstrap.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3137C1DDC1B111033698002 /* FirebaseBootstrap.swift */; };
@@ -562,6 +564,8 @@
 		1B5AF2B1AB131008E6E8FD5E /* LiveSessionBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSessionBar.swift; sourceTree = "<group>"; };
 		1BB0717CB426799AE25F63DF /* StoreKitSubscriptionIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitSubscriptionIntegrationTests.swift; sourceTree = "<group>"; };
 		1D6838666A82B7A2863EFC02 /* IncidentModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IncidentModels.swift; sourceTree = "<group>"; };
+		D53DDFFFF67E872FC2699CA3 /* StreetTiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreetTiles.swift; sourceTree = "<group>"; };
+		0256298F853398B7B348EAB1 /* RoadNetwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoadNetwork.swift; sourceTree = "<group>"; };
 		1F9050ED8A8D96ACE23EADCF /* CrashTelemetryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashTelemetryTests.swift; sourceTree = "<group>"; };
 		1FDCD5467CC28087B5AAECB1 /* EventDetailCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventDetailCoordinator.swift; sourceTree = "<group>"; };
 		214FBC24826233C7A95CFF50 /* CrownHuntPerkNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrownHuntPerkNames.swift; sourceTree = "<group>"; };
@@ -1494,6 +1498,8 @@
 				AC6C2165A841972B460CD850 /* IncidentMapViews.swift */,
 				E7ACDF8CA65059A07F4522D4 /* IncidentMarkerStyle.swift */,
 				1D6838666A82B7A2863EFC02 /* IncidentModels.swift */,
+				D53DDFFFF67E872FC2699CA3 /* StreetTiles.swift */,
+				0256298F853398B7B348EAB1 /* RoadNetwork.swift */,
 				7774A44523D01A40506D3F0A /* IncidentRepositories.swift */,
 				A89D2BF559A556C118FD080D /* RoadCameraMapViews.swift */,
 				DCBE9BB86E83875AAB513A20 /* RoadCameraModels.swift */,
@@ -2328,6 +2334,8 @@
 				CDABA9E903EAEB43FC786EC1 /* IncidentMapViews.swift in Sources */,
 				5201E0E2D604B4CAE2916DFD /* IncidentMarkerStyle.swift in Sources */,
 				C8C95B59F83CC9A25E0D06C2 /* IncidentModels.swift in Sources */,
+				0C8BEEC3A240A4F62AC4706D /* StreetTiles.swift in Sources */,
+				C5F2FA8A744CE83C63874F39 /* RoadNetwork.swift in Sources */,
 				D0E7BE92EB90FEB0616558EB /* IncidentRepositories.swift in Sources */,
 				7994A2A8FBAD98AB73D621A2 /* KCCApp.swift in Sources */,
 				F9A3DAFA5B59B49C00839395 /* KccFunctionsClient.swift in Sources */,

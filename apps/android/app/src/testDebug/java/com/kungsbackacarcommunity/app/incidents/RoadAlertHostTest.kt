@@ -2,6 +2,7 @@ package com.kungsbackacarcommunity.app.incidents
 
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -26,13 +27,16 @@ class RoadAlertHostTest {
     private val target = LatLng(12.07, 57.485)
     private var preview: LatLng? = null
 
-    private fun render(guidance: Boolean) {
+    private fun render(guidance: Boolean, multiple: Boolean = false) {
         val incident = Incident("alert", IncidentType.ACCIDENT, target.longitude, target.latitude)
-        val data = AlertSources(UUID.randomUUID().toString(), true, listOf(incident), emptyList(), emptyList(), false)
+        val reports = if (multiple) listOf(incident, incident.copy(id = "work", type = IncidentType.ROADWORK),
+            incident.copy(id = "danger", type = IncidentType.HAZARD)) else listOf(incident)
+        val data = AlertSources(UUID.randomUUID().toString(), true, reports, emptyList(), emptyList(), false)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             KccTheme {
                 RoadAlertHost(data, map, if (guidance) listOf(start, target) else null,
+                    roads = listOf(Street(start, target)),
                     location = { AlertFix(start, 0.0, 20.0, 5.0, System.currentTimeMillis()) },
                     previewMap = { point, modifier ->
                         preview = point
@@ -82,6 +86,17 @@ class RoadAlertHostTest {
         assertEquals("pin", other.current?.id)
         restarted.update(items, now + 1_900_000)
         assertEquals("pin", restarted.current?.id)
+    }
+
+    @Test fun countDropsAfterManualDismissal() {
+        render(false, true)
+        compose.onNodeWithTag("roadAlert.pending", useUnmergedTree = true).assertTextEquals("+2")
+        compose.onNodeWithTag("roadAlert.close").performClick()
+        compose.mainClock.advanceTimeBy(1100)
+        compose.onNodeWithTag("roadAlert.pending", useUnmergedTree = true).assertTextEquals("+1")
+        compose.onNodeWithTag("roadAlert.showPlace").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals("danger", map.incidentTap.value)
     }
 
     @Test fun closeDoesNotSelectOrCenter() {

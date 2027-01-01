@@ -1,6 +1,6 @@
 # Road alerts on Android and iOS
 
-The foreground map and turn-by-turn guidance share one upper-left sign. The sign follows day/night mode, shows distance and the reported road number when available, and counts down for 15 seconds. The driver can dismiss it immediately.
+The foreground map and turn-by-turn guidance share one upper-left sign. The sign follows day/night mode, shows distance and the reported road number when available, and counts down for up to 15 seconds. The driver can dismiss it immediately.
 
 | Map layer | Eligible items |
 | --- | --- |
@@ -10,13 +10,24 @@ The foreground map and turn-by-turn guidance share one upper-left sign. The sign
 
 The incident age filter applies. Skip the driver's own reports and cleared incidents. Merge police markers using the map's coincidence rule. A known camera bearing must face approaching traffic.
 
-## Timing
+## Road matching
 
-Evaluate current data once per second while visible. Require a recent fix (up to 10 seconds old), accuracy within 35 m, a heading and speed of at least 2 m/s. Look ahead 45 seconds at current speed, bounded to 150–2,000 m. A new matching report can qualify as soon as the refreshed feed includes it.
+Evaluate current reports every second in the foreground. Require a recent fix (up to 10 seconds old), accuracy within 20 m, heading and speed of 2–100 m/s. Look ahead 45 seconds at current speed, bounded to 150–2,000 m. A new matching report can qualify as soon as the refreshed feed includes it.
 
-During guidance measure along the forward route from the nearest aligned segment and allow 22 m of lateral separation. Without guidance use the heading and a 12–32 m corridor. Free driving cannot reliably distinguish adjacent roads or predict bends. Feed refresh and GPS quality affect lead time.
+Both clients use the [Mapbox Streets v8 road layer](https://docs.mapbox.com/data/tilesets/reference/mapbox-streets-v8/#road) from [vector tiles](https://docs.mapbox.com/api/maps/vector-tiles/). Fetch zoom 14 tiles only for nearby candidates using the existing public map token. The tile indices disclose approximate areas to Mapbox. No driver trace, report payload or account ID is sent with the tile request. These API requests can incur additional usage. Limit concurrent requests to three, retain up to 16 decoded tiles in foreground memory for 15 minutes, and back off for 30 seconds after failure.
 
-Prefer accidents and closures, then hazards, roadworks, police and cameras. Break ties by distance. A higher priority alert can replace the current one. Recheck remaining candidates as the car moves. Drop passed or invalid items. Save hashed identifiers per account and a last movement timestamp locally. After 30 minutes without observed movement a new drive can warn again.
+- Match the car using position, accuracy, heading and permitted travel direction. Independently snap each event to the nearest plausible road within 12 m. Reject conflicting road numbers, wrong-facing cameras and ambiguous crossings, including competing bridge or tunnel levels.
+- During guidance, compare the snapped points with the remaining forward route and measure along its geometry. A separate carriageway closer to the route takes precedence over a nearby marker.
+- During free driving, follow connected road vertices, favoring a consistent road number, name, class and heading. Stop on ambiguous forks. Do not predict a turn onto a ramp. Measure distance along the predicted path.
+- With no usable geometry, skip the alert. The initial fetch and feed refresh can reduce lead time. A map centreline cannot establish every lane or traffic restriction, and a free-drive prediction cannot know a driver's future turn. ETA uses current speed.
+
+## Simultaneous reports
+
+Re-evaluate upcoming unshown reports at each tick. Display one sign with a +N count of other eligible reports. Discard passed, removed or newly disabled items. Within ten seconds of passing a report, use earliest ETA first. For later reports give accidents and closures a nine-second advantage, hazards six and roadworks three over police and cameras. Break ties by severity, distance and ID. A newly arriving accident or closure can immediately interrupt a lower severity sign.
+
+Show a single warning for 15 seconds. With one waiting use 5–8 seconds so the next sign has five seconds of lead time when possible. With multiple waiting use five seconds. Never extend a shortened sign. Dismissing a sign frees its slot on the next evaluation. A displayed or interrupted sign counts as seen. Very dense groups can still be passed before every item is shown.
+
+At 90 km/h with simultaneous reports 200 m, 500 m and 900 m ahead, the police sign appears first (+2), then the camera after five seconds (+1), then the accident after another eight seconds. Save hashed identifiers per account and a last movement timestamp locally. After 30 minutes without observed movement a new drive can warn again.
 
 ## Show place
 

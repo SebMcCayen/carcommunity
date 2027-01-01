@@ -324,7 +324,9 @@ struct RoadAlertHost: View {
                     self.preview = nil
                 }
             } else if let item = coordinator.alerts.current {
-                RoadAlertSign(item: item, shownAt: coordinator.alerts.shownAt, night: mode == .night,
+                RoadAlertSign(item: item, shownAt: coordinator.alerts.shownAt,
+                              duration: coordinator.alerts.duration, pending: coordinator.alerts.pending,
+                              night: mode == .night,
                               dismiss: coordinator.dismissAlert) {
                     let result = coordinator.showPlace(item.id, cameras: cameras, previewOnly: guidance != nil)
                     if guidance != nil { preview = result }
@@ -337,11 +339,13 @@ struct RoadAlertHost: View {
         .padding(.trailing, 76)
         .padding(.top, guidance == nil ? 76 : 132)
         .task {
+            let tiles = StreetTiles()
+            defer { tiles.stop() }
             while !Task.isCancelled {
                 if let preview {
                     if coordinator.resolveAlert(preview.id, cameras: cameras)?.point != preview.point { self.preview = nil }
                 } else {
-                    coordinator.evaluateAlerts(cameras: cameras, route: guidance?.alertRoute)
+                    coordinator.evaluateAlerts(cameras: cameras, route: guidance?.alertRoute, tiles: tiles)
                 }
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
@@ -352,6 +356,8 @@ struct RoadAlertHost: View {
 struct RoadAlertSign: View {
     let item: RoadAlert
     let shownAt: Date
+    let duration: TimeInterval
+    let pending: Int
     let night: Bool
     let dismiss: () -> Void
     let show: () -> Void
@@ -394,6 +400,13 @@ struct RoadAlertSign: View {
                             Image(systemName: "mappin.and.ellipse")
                             Text("roadAlert.showPlace")
                             Image(systemName: "chevron.right").font(.caption.bold())
+                            if pending > 0 {
+                                Spacer(minLength: 0)
+                                Text("+\(pending)").font(.caption.bold())
+                                    .padding(.horizontal, 6).padding(.vertical, 3)
+                                    .background(action.opacity(0.12), in: Capsule())
+                                    .accessibilityIdentifier("roadAlert.pending")
+                            }
                         }
                         .font(.subheadline.bold()).foregroundStyle(action)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
@@ -402,7 +415,7 @@ struct RoadAlertSign: View {
                 }
             }
             TimelineView(.periodic(from: shownAt, by: 0.1)) { context in
-                ProgressView(value: max(0, min(1, 1 - context.date.timeIntervalSince(shownAt) / 15)))
+                ProgressView(value: max(0, min(1, 1 - context.date.timeIntervalSince(shownAt) / duration)))
                     .progressViewStyle(.linear).tint(color).accessibilityHidden(true)
             }
         }

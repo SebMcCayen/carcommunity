@@ -66,6 +66,7 @@ internal fun RoadAlertHost(
     sources: AlertSources,
     map: MapSurface,
     route: List<LatLng>?,
+    roads: List<Street>? = null,
     location: suspend (Context) -> AlertFix? = ::cachedAlertFix,
     previewMap: @Composable (LatLng, Modifier) -> Unit = { point, modifier -> StaticLocationMap(point, modifier) },
 ) {
@@ -78,22 +79,29 @@ internal fun RoadAlertHost(
         RoadAlertQueue(context.getSharedPreferences("road_alerts", Context.MODE_PRIVATE), sources.uid)
     }
     var displayed by remember(queue) { mutableStateOf<RoadAlert?>(null) }
+    var pending by remember(queue) { mutableIntStateOf(0) }
+    var duration by remember(queue) { mutableLongStateOf(15_000L) }
     var preview by remember(queue) { mutableStateOf<RoadAlert?>(null) }
     LaunchedEffect(queue, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val tiles = StreetTiles(context.getString(R.string.mapbox_access_token))
             try {
                 while (true) {
                     val fix = location(context)
                     val now = System.currentTimeMillis()
-                    if (fix == null) {
+                    if (fix == null || !fix.valid(now) || fix.accuracy > 20) {
                         queue.dismiss()
                     } else if (preview == null) {
-                        val corridor = RoadCorridor(fix, geometry)
-                        val matches = latest.candidates(now, fix.point).mapNotNull {
+                        val items = latest.candidates(now, fix.point)
+                        val network = roads ?: tiles.snapshot(this, fix, items, now)
+                        val corridor = RoadCorridor(fix, geometry, network)
+                        val matches = items.mapNotNull {
                             corridor.match(it, it.id == queue.current?.id)
                         }
                         queue.update(matches, now)
                     }
+                    pending = queue.pending
+                    duration = queue.durationMs
                     displayed = queue.current
                     delay(1000)
                 }
@@ -132,11 +140,11 @@ internal fun RoadAlertHost(
                 queue.dismiss()
                 displayed = null
             }
-            LaunchedEffect(target.id) {
-                delay((15_000L - (System.currentTimeMillis() - queue.shownAt)).coerceIn(0L, 15_000L))
+            LaunchedEffect(target.id, duration) {
+                delay((duration - (System.currentTimeMillis() - queue.shownAt)).coerceIn(0L, duration))
                 if (displayed?.id == target.id) dismiss()
             }
-            RoadAlertSign(target, dismiss) {
+            RoadAlertSign(target, queue.shownAt, duration, pending, dismiss) {
                 if (displayed?.id == target.id) {
                     dismiss()
                     val item = latest.resolve(target, System.currentTimeMillis())
@@ -154,7 +162,7 @@ internal fun RoadAlertHost(
 }
 
 @Composable
-internal fun RoadAlertSign(item: RoadAlert, dismiss: () -> Unit, show: () -> Unit) {
+internal fun RoadAlertSign(item: RoadAlert, shownAt: Long, duration: Long, pending: Int, dismiss: () -> Unit, show: () -> Unit) {
     val night = LocalKccDarkTheme.current
     val ink = if (night) Color.White else Color(0xFF040211)
     val action = if (night) Color(0xFF49DDEB) else Color(0xFF00585D)
@@ -167,7 +175,11 @@ internal fun RoadAlertSign(item: RoadAlert, dismiss: () -> Unit, show: () -> Uni
     LaunchedEffect(item.id) {
         @Suppress("DEPRECATION")
         view.announceForAccessibility(listOfNotNull(title, item.road, distance).joinToString(", "))
-        progress.animateTo(0f, tween(15_000, easing = LinearEasing))
+    }
+    LaunchedEffect(item.id, duration) {
+        val remaining = (duration - (System.currentTimeMillis() - shownAt)).coerceIn(0L, duration)
+        progress.snapTo(remaining.toFloat() / duration)
+        progress.animateTo(0f, tween(remaining.toInt(), easing = LinearEasing))
     }
     Surface(shape = RoundedCornerShape(10.dp), color = if (night) Color(0xFF121A27) else Color.White,
         contentColor = ink, shadowElevation = 5.dp, border = BorderStroke(1.dp, ink.copy(alpha = 0.25f))) {
@@ -198,6 +210,13 @@ internal fun RoadAlertSign(item: RoadAlert, dismiss: () -> Unit, show: () -> Uni
                         Text(stringResource(R.string.roadAlert_showPlace), Modifier.padding(start = 4.dp),
                             color = action, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = action)
+                        if (pending > 0) {
+                            Spacer(Modifier.weight(1f))
+                            Text("+$pending", fontWeight = FontWeight.Bold, color = action,
+                                modifier = Modifier.testTag("roadAlert.pending")
+                                    .background(action.copy(alpha = 0.12f), CircleShape)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
                     }
                 }
             }

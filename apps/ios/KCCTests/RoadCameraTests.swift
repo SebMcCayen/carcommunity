@@ -21,13 +21,17 @@ final class RoadCameraTests: XCTestCase {
             accuracyMeters: 5, headingDegrees: 0, speedMetersPerSecond: 20)!)
         let end = Date().addingTimeInterval(2)
         while coordinator.latestFix == nil && Date() < end { await Task.yield() }
-        coordinator.evaluateAlerts(cameras: cameras, route: nil)
+        coordinator.evaluateAlerts(cameras: cameras, route: nil, streets: [
+            Street(a: MapPoint(longitude: 12.09, latitude: 57.44), b: MapPoint(longitude: 12.09, latitude: 57.46))
+        ])
         XCTAssertEqual(coordinator.alerts.current?.id, "camera:toward")
         XCTAssertNotNil(coordinator.showPlace("camera:toward", cameras: cameras, previewOnly: false))
         XCTAssertEqual(cameras.selectedCamera?.id, "toward")
         await cameras.refresh(enabledTypes: [.traffic, .roadCondition])
         XCTAssertNil(coordinator.resolveAlert("camera:toward", cameras: cameras))
-        coordinator.evaluateAlerts(cameras: cameras, route: nil)
+        coordinator.evaluateAlerts(cameras: cameras, route: nil, streets: [
+            Street(a: MapPoint(longitude: 12.09, latitude: 57.44), b: MapPoint(longitude: 12.09, latitude: 57.46))
+        ])
         XCTAssertNil(coordinator.alerts.current)
     }
 

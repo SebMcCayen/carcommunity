@@ -296,6 +296,7 @@ struct RoadAlert: Equatable, Identifiable {
     var road: String?
     var meters = 0
     var pairedPinIDs: [String] = []
+    var seconds = Double.infinity
 
     var priority: Int {
         switch type {
@@ -317,116 +318,6 @@ struct RoadAlert: Equatable, Identifiable {
             of: #"(?i)\b(E\s?[0-9]{1,3}|(?:väg|road|rv)\s+[0-9]{1,4})\b"#, options: .regularExpression
         ) else { return nil }
         return String(text[range]).uppercased().replacingOccurrences(of: "E ", with: "E")
-    }
-}
-
-/// Local tangent plane in metres. Only the next two kilometres are considered.
-struct RoadCorridor {
-    private struct Vector {
-        let east: Double
-        let north: Double
-        var length: Double { hypot(east, north) }
-        var heading: Double { atan2(east, north) * 180 / .pi }
-        func dot(_ v: Self) -> Double { east * v.east + north * v.north }
-        static func - (lhs: Self, rhs: Self) -> Self {
-            Self(east: lhs.east - rhs.east, north: lhs.north - rhs.north)
-        }
-    }
-
-    private struct Segment {
-        let start: Vector
-        let axis: Vector
-        let offset: Double
-        func project(_ point: Vector) -> (along: Double, gap: Double) {
-            let fromStart = point - start
-            let t = min(1, max(0, fromStart.dot(axis) / axis.dot(axis)))
-            let gap = hypot(fromStart.east - t * axis.east, fromStart.north - t * axis.north)
-            return (offset + t * axis.length, gap)
-        }
-    }
-
-    private let fix: LocationFix
-    private let heading: Double
-    private let limit: Double
-    private let guided: Bool
-    private var segments: [Segment] = []
-
-    init?(fix: LocationFix, now: Date, route: [MapPoint]?) {
-        guard (-2...10).contains(now.timeIntervalSince(fix.timestamp)),
-              let accuracy = fix.accuracyMeters, (0...35).contains(accuracy),
-              let speed = fix.speedMetersPerSecond, (2...100).contains(speed),
-              let course = fix.headingDegrees, (0...360).contains(course) else { return nil }
-        self.fix = fix
-        heading = course
-        limit = min(2000, max(150, speed * 45))
-        guided = route != nil
-        guard let route else { return }
-        let origin = Vector(east: 0, north: 0)
-        var closest = 45.0
-        var index: Int?
-        var along = 0.0
-        for n in route.indices.dropFirst() {
-            let start = vector(route[n - 1])
-            let axis = vector(route[n]) - start
-            guard axis.length > 0.1, Self.aligned(axis.heading, course) else { continue }
-            let match = Segment(start: start, axis: axis, offset: 0).project(origin)
-            if match.gap < closest {
-                closest = match.gap
-                index = n
-                along = match.along
-            }
-        }
-        guard let index else { return nil }
-        var offset = -along
-        for n in index..<route.count {
-            let start = vector(route[n - 1])
-            let axis = vector(route[n]) - start
-            guard axis.length > 0.1 else { continue }
-            segments.append(Segment(start: start, axis: axis, offset: offset))
-            offset += axis.length
-            if offset > 2040 { break }
-        }
-    }
-
-    private func vector(_ point: MapPoint) -> Vector {
-        Vector(east: (point.longitude - fix.longitude) * 111_195 * cos(fix.latitude * .pi / 180),
-               north: (point.latitude - fix.latitude) * 111_195)
-    }
-
-    private static func aligned(_ a: Double, _ b: Double) -> Bool {
-        cos((a - b) * .pi / 180) > 0.5
-    }
-
-    func match(_ item: RoadAlert, active: Bool) -> RoadAlert? {
-        let point = vector(item.point)
-        let range = active ? 2000 : limit
-        guard point.length <= range + 25 else { return nil }
-        var distance: Double
-        var course = heading
-        if guided {
-            var gap = 22.0
-            distance = -1
-            for segment in segments {
-                let match = segment.project(point)
-                if match.gap < gap {
-                    gap = match.gap
-                    course = segment.axis.heading
-                    distance = match.along
-                }
-            }
-        } else {
-            // Free driving: require a narrow forward corridor, never a radius alone.
-            let radians = heading * .pi / 180
-            distance = point.east * sin(radians) + point.north * cos(radians)
-            let lateral = abs(point.east * cos(radians) - point.north * sin(radians))
-            guard lateral <= min(32, 12 + distance * 0.025) else { return nil }
-        }
-        guard distance > 0, distance <= range else { return nil }
-        // Trafikverket Bearing points from camera towards approaching traffic.
-        if let bearing = item.bearing, !Self.aligned(bearing, course + 180) { return nil }
-        var result = item
-        result.meters = max(1, Int(distance.rounded()))
-        return result
     }
 }
 
@@ -452,7 +343,22 @@ struct RoadAlertQueue {
         Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
     }
 
-    mutating func dismiss() { current = nil }
+    private(set) var duration: TimeInterval = 15
+    private(set) var pending = 0
+    private var waiting = Set<String>()
+
+    mutating func dismiss() {
+        current = nil
+        pending = 0
+        waiting.removeAll()
+    }
+
+    // Seconds of advance for severity. A close deadline always wins over a distant one.
+    private static func rank(_ item: RoadAlert) -> (Int, Double, Int, Int, String) {
+        let urgent = item.seconds <= 10
+        let score = urgent ? item.seconds : item.seconds - Double(3 - item.priority) * 3
+        return (urgent ? 0 : 1, score, item.priority, item.meters, item.id)
+    }
 
     mutating func update(_ candidates: [RoadAlert], now: Date, moving: Bool) {
         if now.timeIntervalSince(lastMoving) >= 1800 || now < lastMoving {
@@ -466,17 +372,36 @@ struct RoadAlertQueue {
             let keys = (item.pairedPinIDs + [item.id]).map(Self.digest)
             if !seen.isDisjoint(with: keys) { seen.formUnion(keys) }
         }
-        if let id = current?.id {
-            current = now.timeIntervalSince(shownAt) < 15 ? candidates.first { $0.id == id } : nil
+        var unique = Set<String>()
+        let available = candidates.filter { unique.insert($0.id).inserted && !seen.contains(Self.digest($0.id)) }
+            .sorted { Self.rank($0) < Self.rank($1) }
+        let active = current.flatMap { previous in
+            candidates.first { $0.id == previous.id && now.timeIntervalSince(shownAt) < duration }
         }
-        let next = candidates.filter { item in
-            item.priority < (current?.priority ?? Int.max) && !seen.contains(Self.digest(item.id))
-        }.min { ($0.priority, $0.meters, $0.id) < ($1.priority, $1.meters, $1.id) }
+        // Already queued emergencies must not steal a slot given to a closer warning.
+        let next: RoadAlert?
+        if let active {
+            next = available.first { $0.priority == 0 && active.priority > 0 && !waiting.contains($0.id) }
+        } else {
+            next = available.first
+        }
+        current = next ?? active
         if let next {
-            current = next
             shownAt = now
+            duration = 15
             seen.insert(Self.digest(next.id))
             seen.formUnion(next.pairedPinIDs.map(Self.digest))
+        }
+        let remaining = available.filter { !seen.contains(Self.digest($0.id)) }
+        waiting = Set(remaining.map(\.id))
+        pending = waiting.count
+        if let deadline = remaining.map(\.seconds).min() {
+            duration = min(duration, max(5, min(deadline - 5, pending > 1 ? 5 : 8)))
+            if next == nil && now.timeIntervalSince(shownAt) >= duration {
+                current = nil
+                update(candidates, now: now, moving: moving)
+                return
+            }
         }
         if before != seen.count || lastMoving.timeIntervalSince(saved) > 60 {
             saved = lastMoving

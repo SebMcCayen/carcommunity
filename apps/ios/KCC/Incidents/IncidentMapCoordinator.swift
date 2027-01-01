@@ -525,7 +525,11 @@ final class IncidentMapCoordinator {
     }
 
     #if DEBUG
+    private var fixtureStreets: [Street]?
+
     func installAlertFixture(surface: any MapSurface) {
+        fixtureStreets = [Street(a: MapPoint(longitude: 12.07, latitude: 57.479),
+                                 b: MapPoint(longitude: 12.07, latitude: 57.49), ref: "E6")]
         let provider = StubLocationProvider(authorization: .whileInUse)
         start(surface: surface, provider: provider)
         alerts = RoadAlertQueue(uid: nil)
@@ -600,24 +604,30 @@ final class IncidentMapCoordinator {
                   bearing: camera.direction, road: RoadAlert.roadNumber(camera.name))
     }
 
-    func evaluateAlerts(cameras: RoadCameraMapCoordinator?, route: [MapPoint]?) {
+    func evaluateAlerts(cameras: RoadCameraMapCoordinator?, route: [MapPoint]?,
+                        tiles: StreetTiles? = nil, streets: [Street] = []) {
         let date = now()
         guard locationProvider?.authorization.isAuthorized == true, let fix = latestFix,
-              let corridor = RoadCorridor(fix: fix, now: date, route: route) else {
+              (-2...10).contains(date.timeIntervalSince(fix.timestamp)),
+              let accuracy = fix.accuracyMeters, (0...20).contains(accuracy),
+              let speed = fix.speedMetersPerSecond, (2...100).contains(speed), fix.headingDegrees != nil else {
             if alerts.current != nil { alerts.dismiss() }
             return
         }
         let active = alerts.current?.id
-        var matches = trafficAlertsEnabled ? trafficCandidates().compactMap {
-            corridor.match($0, active: $0.id == active)
-        } : []
+        var items = trafficAlertsEnabled ? trafficCandidates() : []
         if let cameras, cameras.enabledTypes.contains(.speed) {
             for camera in cameras.cameras where camera.type == .speed &&
                 abs(camera.latitude - fix.latitude) < 0.02 && abs(camera.longitude - fix.longitude) < 0.06 {
-                let item = Self.cameraAlert(camera)
-                if let match = corridor.match(item, active: item.id == active) { matches.append(match) }
+                items.append(Self.cameraAlert(camera))
             }
         }
+        var roads = tiles?.snapshot(fix: fix, items: items, now: date) ?? streets
+        #if DEBUG
+        if let fixtureStreets { roads = fixtureStreets }
+        #endif
+        let corridor = RoadCorridor(fix: fix, now: date, route: route, streets: roads)
+        let matches = items.compactMap { corridor?.match($0, active: $0.id == active) }
         alerts.update(matches, now: date, moving: true)
     }
 

@@ -11,17 +11,18 @@ class RoadAlertsTest {
     private val now = 1_800_000_000_000L
     private val fix = AlertFix(LatLng(12.07, 57.48), 0.0, 20.0, 5.0, now)
     private val ahead = LatLng(12.07, 57.484)
+    private val straight = Street(LatLng(12.07, 57.479), LatLng(12.07, 57.491), ref = "E6")
     private val crash = RoadAlert("a", IncidentType.ACCIDENT, ahead)
     private val camera = RoadAlert("camera", null, ahead, 180.0)
 
     @Test fun matchesDirectionAndWarningTime() {
-        val road = RoadCorridor(fix, null)
+        val road = RoadCorridor(fix, null, listOf(straight))
         assertEquals(445, road.match(crash)?.meters)
         assertNull(road.match(crash.copy(point = LatLng(12.07, 57.479))))
         assertNull(road.match(crash.copy(point = LatLng(12.071, 57.484))))
         assertNull(road.match(camera.copy(bearing = 0.0)))
         assertNotNull(road.match(camera))
-        assertNull(RoadCorridor(fix.copy(speed = 8.0), null).match(crash))
+        assertNull(RoadCorridor(fix.copy(speed = 8.0), null, listOf(straight)).match(crash))
         assertFalse(fix.valid(now + 11_000))
         assertFalse(fix.copy(speed = 0.0).valid(now))
         assertFalse(fix.copy(accuracy = 100.0).valid(now))
@@ -30,10 +31,96 @@ class RoadAlertsTest {
     @Test fun guidedRouteFollowsBendAndRejectsOtherRoad() {
         val bend = LatLng(12.07, 57.482)
         val end = LatLng(12.074, 57.482)
-        val guidance = RoadCorridor(fix, listOf(fix.point, bend, end))
+        val roads = listOf(Street(fix.point, bend), Street(bend, end), Street(bend, ahead))
+        val guidance = RoadCorridor(fix, listOf(fix.point, bend, end), roads)
         assertNotNull(guidance.match(crash.copy(point = end)))
         assertNull(guidance.match(crash))
-        assertNull(RoadCorridor(fix, emptyList()).match(crash))
+        assertNull(RoadCorridor(fix, emptyList(), roads).match(crash))
+    }
+
+    @Test fun rejectsParallelRoadBridgeWrongDirectionAndMissingData() {
+        val parallel = Street(LatLng(12.0702,57.479), LatLng(12.0702,57.491))
+        val bridge = Street(LatLng(12.065,57.484), LatLng(12.075,57.484), level = "bridge")
+        val roads = listOf(straight, parallel, bridge)
+        for (route in listOf(null, listOf(straight.a,straight.b))) {
+            val path = RoadCorridor(fix, route, roads)
+            assertNull(path.match(crash.copy(point = LatLng(12.0702,57.483))))
+            assertNull(path.match(crash))
+            assertNull(path.match(crash.copy(point = LatLng(12.07,57.483), road = "E20")))
+            assertNotNull(path.match(crash.copy(point = LatLng(12.07,57.483))))
+        }
+        assertNull(RoadCorridor(fix, null, emptyList()).match(crash))
+        assertNull(RoadCorridor(fix, null, listOf(Street(straight.b, straight.a, oneWay = true))).match(crash))
+    }
+
+    @Test fun followsCurveAndOnlyTakesExitWithGuidance() {
+        val fork = LatLng(12.07,57.482)
+        val end = LatLng(12.074,57.484)
+        val exit = LatLng(12.07,57.485)
+        val roads = listOf(Street(fix.point,fork,ref="E6"), Street(fork,end,ref="E6"),
+            Street(fork,exit,kind="motorway_link"))
+        val free = RoadCorridor(fix, null, roads)
+        val matched = requireNotNull(free.match(crash.copy(point = end)))
+        assertTrue(matched.meters in 545..552)
+        assertEquals(matched.meters / fix.speed, matched.seconds, 0.05)
+        assertNull(free.match(crash.copy(point = exit)))
+        assertNotNull(RoadCorridor(fix, listOf(fix.point,fork,exit), roads).match(crash.copy(point = exit)))
+        val split = roads.take(2) + Street(fork,LatLng(12.066,57.484),ref="E6")
+        assertNull(RoadCorridor(fix, null, split).match(crash.copy(point = end)))
+    }
+
+    @Test fun vectorTileClipsBuffersAndJoinsRoadAcrossBoundary() {
+        // MVT road layers containing the two buffered halves of a one-way E6 bridge.
+        val west = StreetTile(8740,5000).decode(java.util.Base64.getDecoder().decode("Gmd4AgoEcm9hZBIXEggAAAEBAgIDAxgCIgkJ6DmAIAqEBwAaBWNsYXNzGgNyZWYaBm9uZXdheRoJc3RydWN0dXJlIgoKCG1vdG9yd2F5IgQKAkU2IgYKBHRydWUiCAoGYnJpZGdlKIAg")).single()
+        val east = StreetTile(8741,5000).decode(java.util.Base64.getDecoder().decode("GmZ4AgoEcm9hZBIWEggAAAEBAgIDAxgCIggJY4AgCrwFABoFY2xhc3MaA3JlZhoGb25ld2F5GglzdHJ1Y3R1cmUiCgoIbW90b3J3YXkiBAoCRTYiBgoEdHJ1ZSIICgZicmlkZ2UogCA=")).single()
+        assertEquals(west.b, east.a)
+        assertTrue(east.oneWay)
+        assertEquals("E6", east.ref)
+        assertEquals("bridge", east.level)
+        val path = RoadCorridor(fix.copy(point = west.a, heading = 90.0), null, listOf(west, east))
+        assertNotNull(path.match(crash.copy(point = east.b)))
+        assertTrue(runCatching { StreetTile(0,0).decode(byteArrayOf(26,99)) }.isFailure)
+        assertTrue(StreetTile.needed(fix, emptyList()).isEmpty())
+    }
+
+    @Test fun deadlinesRotateThreeAlertsBeforePassingAtNinetyKph() {
+        val queue = RoadAlertQueue()
+        val police = RoadAlert("p", IncidentType.POLICE, ahead)
+        fun tick(t: Int) {
+            queue.update(listOf(crash.copy(seconds = 36.0-t), camera.copy(seconds = 20.0-t),
+                police.copy(seconds = 8.0-t)).filter { it.seconds > 0 }, now + t * 1000)
+        }
+        tick(0)
+        assertEquals("p", queue.current?.id)
+        assertEquals(2, queue.pending)
+        assertEquals(5000L, queue.durationMs)
+        tick(1)
+        assertEquals("p", queue.current?.id)
+        tick(5)
+        assertEquals(camera.id, queue.current?.id)
+        assertEquals(1, queue.pending)
+        assertEquals(8000L, queue.durationMs)
+        tick(13)
+        assertEquals(crash.id, queue.current?.id)
+        assertEquals(0, queue.pending)
+        assertEquals(15000L, queue.durationMs)
+        tick(28)
+        assertNull(queue.current)
+    }
+
+    @Test fun newDeadlineShortensExistingSignAndStaleReportsLeaveTheCount() {
+        val queue = RoadAlertQueue()
+        queue.update(listOf(camera), now)
+        val nearby = crash.copy(id = "p", type = IncidentType.POLICE, seconds = 9.0)
+        queue.update(listOf(camera,nearby,nearby), now + 1000)
+        assertEquals(1, queue.pending)
+        assertEquals(5000L, queue.durationMs)
+        queue.update(listOf(camera), now + 2000)
+        assertEquals(0, queue.pending)
+        queue.update(listOf(camera,nearby), now + 6000)
+        assertEquals("p", queue.current?.id)
+        queue.update(listOf(nearby,crash), now + 7000)
+        assertEquals(crash.id,queue.current?.id)
     }
 
     @Test fun layerGatesAndExactMarkerIds() {
@@ -75,9 +162,9 @@ class RoadAlertsTest {
         val another = camera.copy(id = "z")
         queue.update(listOf(camera, another), now)
         assertEquals(camera, queue.current)
-        queue.update(listOf(camera, another), now + 14_000)
+        queue.update(listOf(camera, another), now + 7_000)
         assertEquals(now, queue.shownAt)
-        queue.update(listOf(camera, another), now + 15_000)
+        queue.update(listOf(camera, another), now + 8_000)
         assertEquals(another, queue.current)
         queue.update(listOf(another, crash), now + 16_000)
         assertEquals(crash, queue.current)
