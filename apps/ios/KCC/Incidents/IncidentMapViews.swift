@@ -1,3 +1,4 @@
+import MapboxMaps
 import SwiftUI
 import UIKit
 
@@ -286,33 +287,147 @@ struct PoliceDetailsContent: View {
     }
 }
 
-struct PoliceProximityBanner: View {
-    let dismiss: () -> Void
+struct RoadAlertHost: View {
+    let coordinator: IncidentMapCoordinator
+    let cameras: RoadCameraMapCoordinator?
+    let mode: MapMode
+    let guidance: (any InAppGuidanceSession)?
+    @State private var preview: RoadAlert?
 
     var body: some View {
-        HStack(spacing: KccSpacing.s3) {
-            Image(systemName: "shield.fill")
-                .font(.system(size: 20)).accessibilityHidden(true)
-                .foregroundStyle(.white)
-            Text("policeAlert.caption")
-                .font(.headline)
-                .foregroundStyle(.white)
-            Spacer()
-            Button(action: dismiss) {
-                Image(systemName: "xmark").font(.system(size: 20)).foregroundStyle(.white).frame(width: 48, height: 48).contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 0) {
+            if let preview {
+                // A short, separate map keeps the SDK's route, instructions and follow camera live.
+                ZStack(alignment: .topTrailing) {
+                    MapboxMaps.Map(initialViewport: .camera(
+                        center: CLLocationCoordinate2D(latitude: preview.point.latitude, longitude: preview.point.longitude),
+                        zoom: 15, bearing: 0, pitch: 0
+                    ))
+                    .mapStyle(.standard)
+                    .allowsHitTesting(false)
+                    .overlay {
+                        Image(systemName: "mappin.circle.fill").font(.title)
+                            .symbolRenderingMode(.palette).foregroundStyle(.white, .red)
+                            .accessibilityLabel(Text(preview.title))
+                    }
+                    .frame(height: 160)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    Button { self.preview = nil } label: {
+                        Image(systemName: "xmark.circle.fill").font(.title2)
+                            .foregroundStyle(.white, KccPalette.nightOverlay)
+                            .frame(width: 48, height: 48)
+                    }.accessibilityLabel(Text("incidents.close"))
+                }
+                .accessibilityIdentifier("roadAlert.preview")
+                .task(id: preview.id) {
+                    do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                    self.preview = nil
+                }
+            } else if let item = coordinator.alerts.current {
+                RoadAlertSign(item: item, shownAt: coordinator.alerts.shownAt,
+                              duration: coordinator.alerts.duration, pending: coordinator.alerts.pending,
+                              night: mode == .night,
+                              dismiss: coordinator.dismissAlert) {
+                    let result = coordinator.showPlace(item.id, cameras: cameras, previewOnly: guidance != nil)
+                    if guidance != nil { preview = result }
+                }
+                .id(item.id)
             }
-            .accessibilityLabel(Text("incidents.close"))
         }
-        .padding(KccSpacing.s4)
-        .background(Color.blue.opacity(0.94), in: RoundedRectangle(cornerRadius: 16))
-        .shadow(radius: 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits([.isModal, .updatesFrequently])
+        .frame(maxWidth: 306)
+        .padding(.leading, KccSpacing.s3)
+        .padding(.trailing, 76)
+        .padding(.top, guidance == nil ? 76 : 132)
+        .task {
+            let tiles = StreetTiles()
+            defer { tiles.stop() }
+            while !Task.isCancelled {
+                if let preview {
+                    if coordinator.resolveAlert(preview.id, cameras: cameras)?.point != preview.point { self.preview = nil }
+                } else {
+                    coordinator.evaluateAlerts(cameras: cameras, route: guidance?.alertRoute, tiles: tiles)
+                }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
+    }
+}
+
+struct RoadAlertSign: View {
+    let item: RoadAlert
+    let shownAt: Date
+    let duration: TimeInterval
+    let pending: Int
+    let night: Bool
+    let dismiss: () -> Void
+    let show: () -> Void
+
+    var body: some View {
+        let color = Color(argb: item.type?.markerColorArgb ?? RoadCameraType.speed.color)
+        let ink = night ? Color.white : KccPalette.inkBlack
+        let action = night ? KccPalette.driverCyan : Color(argb: 0xFF00585D)
+        VStack(spacing: KccSpacing.s1) {
+            HStack(spacing: KccSpacing.s2) {
+                VStack(spacing: KccSpacing.s1) {
+                    Text(item.distance).font(.title3.bold()).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                    if let road = item.road {
+                        Text(road).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                            .padding(.horizontal, 7).foregroundStyle(.white)
+                            .background(Color(argb: 0xFF07642B), in: RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.white))
+                    }
+                }
+                .frame(width: 82)
+                Rectangle().fill(ink.opacity(0.3)).frame(width: 1, height: 62)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: KccSpacing.s1) {
+                        Image(item.type?.markerAssetName ?? "camera-speed")
+                            .renderingMode(.template).resizable().scaledToFit()
+                            .frame(width: 23, height: 23).foregroundStyle(color).accessibilityHidden(true)
+                        Text(item.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button(action: dismiss) {
+                            Image(systemName: "xmark").font(.body.bold())
+                                .frame(width: 30, height: 30).background(ink.opacity(0.12), in: Circle())
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityLabel(Text("reactionOverlay.dismissAlert"))
+                        .accessibilityIdentifier("roadAlert.close")
+                    }
+                    Button(action: show) {
+                        HStack(spacing: KccSpacing.s1) {
+                            Image(systemName: "mappin.and.ellipse")
+                            Text("roadAlert.showPlace")
+                            Image(systemName: "chevron.right").font(.caption.bold())
+                            if pending > 0 {
+                                Spacer(minLength: 0)
+                                Text("+\(pending)").font(.caption.bold())
+                                    .padding(.horizontal, 6).padding(.vertical, 3)
+                                    .background(action.opacity(0.12), in: Capsule())
+                                    .accessibilityIdentifier("roadAlert.pending")
+                            }
+                        }
+                        .font(.subheadline.bold()).foregroundStyle(action)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("roadAlert.showPlace")
+                }
+            }
+            TimelineView(.periodic(from: shownAt, by: 0.1)) { context in
+                ProgressView(value: max(0, min(1, 1 - context.date.timeIntervalSince(shownAt) / duration)))
+                    .progressViewStyle(.linear).tint(color).accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(ink)
+        .padding(.horizontal, KccSpacing.s2).padding(.bottom, KccSpacing.s2)
+        .background(night ? KccPalette.nightOverlay : Color.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(ink.opacity(0.25)))
+        .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
         .onAppear {
-            UIAccessibility.post(
-                notification: .announcement,
-                argument: NSLocalizedString("policeAlert.caption", comment: "")
-            )
+            UIAccessibility.post(notification: .announcement, argument: [item.title, item.road, item.distance]
+                .compactMap { $0 }.joined(separator: ", "))
         }
     }
 }

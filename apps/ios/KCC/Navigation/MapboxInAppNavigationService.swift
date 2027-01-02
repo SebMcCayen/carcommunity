@@ -56,6 +56,10 @@ private final class MapboxGuidanceSession: NSObject, InAppGuidanceSession, @prec
     private let onFinish: @MainActor () -> Void
     private var stopped = false
     var viewController: UIViewController { controller }
+    var alertRoute: [MapPoint] {
+        guard !stopped, let shape = controller.route?.shape else { return [] }
+        return shape.coordinates.map { MapPoint(longitude: $0.longitude, latitude: $0.latitude) }
+    }
 
     init(provider: MapboxNavigationProvider, controller: NavigationViewController,
          onFinish: @escaping @MainActor () -> Void) {

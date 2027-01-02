@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Same persisted names, limits and legacy fallback as Android.
@@ -287,26 +288,143 @@ enum IncidentLayerPresentation {
     }
 }
 
-enum PoliceProximity {
-    static let alertRadiusMeters = 500.0
+struct RoadAlert: Equatable, Identifiable {
+    let id: String
+    let type: IncidentType? // nil is a fixed speed camera
+    let point: MapPoint
+    var bearing: Double?
+    var road: String?
+    var meters = 0
+    var pairedPinIDs: [String] = []
+    var seconds = Double.infinity
 
-    static func newAlerts(
-        driver: LocationFix?,
-        pins: [PoliceReport],
-        alreadyAlerted: Set<String>,
-        now: Date = Date()
-    ) -> [PoliceReport] {
-        guard let driver, driver.latitude.isFinite, driver.longitude.isFinite else { return [] }
-        var seen = alreadyAlerted
-        return pins.filter { pin in
-            guard !pin.mine, pin.isLive(at: now), !seen.contains(pin.id),
-                  pin.latitude.isFinite, pin.longitude.isFinite else { return false }
-            let close = IncidentViewport.distanceMeters(
-                latitude1: driver.latitude, longitude1: driver.longitude,
-                latitude2: pin.latitude, longitude2: pin.longitude
-            ) <= alertRadiusMeters
-            if close { seen.insert(pin.id) }
-            return close
+    static let maxDistanceMeters = 3000.0
+    // Allow for travel between 15-second feed refreshes at motorway speeds.
+    static let minFetchRadiusMeters = maxDistanceMeters + 600
+
+    private var leadSeconds: Double {
+        switch type {
+        case .accident, .roadClosed: 90
+        case .hazard: 60
+        case .roadwork: 75
+        case .police, nil: 45
+        }
+    }
+
+    // Slowing down should not hide a sign already on screen.
+    func rangeMeters(speed: Double, active: Bool) -> Double {
+        active ? Self.maxDistanceMeters : min(Self.maxDistanceMeters, max(150, speed * leadSeconds))
+    }
+
+    var priority: Int {
+        switch type {
+        case .accident, .roadClosed: 0
+        case .hazard: 1
+        case .roadwork: 2
+        case .police, nil: 3
+        }
+    }
+
+    var title: String { NSLocalizedString(type?.titleKey ?? "roadAlert.speedCamera", comment: "") }
+    var distance: String {
+        if meters < 1000 { return "\(meters) m" }
+        return (Double(meters) / 1000).formatted(.number.precision(.fractionLength(1))) + " km"
+    }
+
+    static func roadNumber(_ text: String?) -> String? {
+        guard let text, let range = text.range(
+            of: #"(?i)\b(E\s?[0-9]{1,3}|(?:väg|road|rv)\s+[0-9]{1,4})\b"#, options: .regularExpression
+        ) else { return nil }
+        return String(text[range]).uppercased().replacingOccurrences(of: "E ", with: "E")
+    }
+}
+
+/// One display per drive. Persist opaque identifiers only, never fixes or route geometry.
+struct RoadAlertQueue {
+    private(set) var current: RoadAlert?
+    private(set) var shownAt = Date.distantPast
+    private var seen = Set<String>()
+    private var lastMoving = Date.distantPast
+    private var saved = Date.distantPast
+    private let defaults: UserDefaults?
+    private let key: String
+
+    init(uid: String?, defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        key = "roadAlert." + Self.digest(uid ?? "")
+        seen = Set(defaults?.stringArray(forKey: key) ?? [])
+        lastMoving = defaults?.object(forKey: key + ".moving") as? Date ?? .distantPast
+        saved = lastMoving
+    }
+
+    private static func digest(_ value: String) -> String {
+        Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
+    }
+
+    private(set) var duration: TimeInterval = 15
+    private(set) var pending = 0
+    private var waiting = Set<String>()
+
+    mutating func dismiss() {
+        current = nil
+        pending = 0
+        waiting.removeAll()
+    }
+
+    // Seconds of advance for severity. A close deadline always wins over a distant one.
+    private static func rank(_ item: RoadAlert) -> (Int, Double, Int, Int, String) {
+        let urgent = item.seconds <= 10
+        let score = urgent ? item.seconds : item.seconds - Double(3 - item.priority) * 3
+        return (urgent ? 0 : 1, score, item.priority, item.meters, item.id)
+    }
+
+    mutating func update(_ candidates: [RoadAlert], now: Date, moving: Bool) {
+        if now.timeIntervalSince(lastMoving) >= 1800 || now < lastMoving {
+            seen.removeAll()
+            current = nil
+        }
+        if moving { lastMoving = now }
+        // The incident and the short-lived pin can arrive in separate refreshes.
+        let before = seen.count
+        for item in candidates where !item.pairedPinIDs.isEmpty {
+            let keys = (item.pairedPinIDs + [item.id]).map(Self.digest)
+            if !seen.isDisjoint(with: keys) { seen.formUnion(keys) }
+        }
+        var unique = Set<String>()
+        let available = candidates.filter { unique.insert($0.id).inserted && !seen.contains(Self.digest($0.id)) }
+            .sorted { Self.rank($0) < Self.rank($1) }
+        let active = current.flatMap { previous in
+            candidates.first { $0.id == previous.id && now.timeIntervalSince(shownAt) < duration }
+        }
+        // Already queued emergencies must not steal a slot given to a closer warning.
+        let next: RoadAlert?
+        if let active {
+            next = available.first { $0.priority == 0 && active.priority > 0 && !waiting.contains($0.id) }
+        } else {
+            next = available.first
+        }
+        current = next ?? active
+        if let next {
+            shownAt = now
+            duration = next.priority == 0 ? 20 : 15
+            seen.insert(Self.digest(next.id))
+            seen.formUnion(next.pairedPinIDs.map(Self.digest))
+        }
+        let remaining = available.filter { !seen.contains(Self.digest($0.id)) }
+        waiting = Set(remaining.map(\.id))
+        pending = waiting.count
+        if let deadline = remaining.map(\.seconds).min() {
+            duration = min(duration, max(5, min(deadline - 5, pending > 1 ? 5 : 8)))
+            if next == nil && now.timeIntervalSince(shownAt) >= duration {
+                current = nil
+                update(candidates, now: now, moving: moving)
+                return
+            }
+        }
+        if before != seen.count || lastMoving.timeIntervalSince(saved) > 60 {
+            saved = lastMoving
+            defaults?.set(Array(seen), forKey: key)
+            defaults?.set(lastMoving, forKey: key + ".moving")
         }
     }
 }

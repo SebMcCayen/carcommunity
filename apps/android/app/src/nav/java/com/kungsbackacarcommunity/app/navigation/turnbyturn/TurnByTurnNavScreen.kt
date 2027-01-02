@@ -85,6 +85,7 @@ import com.kungsbackacarcommunity.app.location.foregroundLocationPermissions
 import com.kungsbackacarcommunity.app.location.hasFineLocationPermission
 import com.kungsbackacarcommunity.app.map.LocalMapZoomController
 import com.kungsbackacarcommunity.app.map.MapMarkerStyle
+import com.kungsbackacarcommunity.app.navigation.PolylineCodec
 import com.kungsbackacarcommunity.app.navigation.LatLng
 import com.kungsbackacarcommunity.app.navigation.NavInitialCamera
 import com.kungsbackacarcommunity.app.shell.CircleControl
@@ -368,6 +369,7 @@ fun TurnByTurnNavScreen(
     incidentsLayerEnabled: Boolean = true,
     onIncidentsLayerEnabledChange: (Boolean) -> Unit = {},
     incidentMarkers: List<MapIncidentMarker> = emptyList(),
+    roadAlerts: (@Composable (List<LatLng>) -> Unit)? = null,
     onQueryViewport: ((MapQueryViewport?) -> Unit)? = null,
     trafikverketDataShown: Boolean = false,
     trafficEnabled: Boolean = false,
@@ -1060,6 +1062,11 @@ fun TurnByTurnNavScreen(
         // with the same wording. Picking a category hands the choice straight to
         // the host, which routes it to the one `incidents-report` callable.
         //
+        if (guidanceActive) {
+            val alertRoute by engine.alertRoute.collectAsState()
+            roadAlerts?.invoke(alertRoute)
+        }
+
         // Behind the wheel we deliberately keep the fast CURRENT-location path
         // (no "pick on map" step): a driver reporting what they're passing wants
         // one tap, not a map to fiddle with. The map picker is a map-home
@@ -2181,8 +2188,12 @@ private class TurnByTurnEngine(
                 )
         }
 
+    val alertRoute = MutableStateFlow<List<LatLng>>(emptyList())
+
     private val routesObserver =
         RoutesObserver { result ->
+            val geometry = result.navigationRoutes.firstOrNull()?.directionsRoute?.geometry()
+            alertRoute.value = geometry?.let { runCatching { PolylineCodec.decode(it) }.getOrNull() }.orEmpty()
             if (result.navigationRoutes.isNotEmpty()) {
                 routeLineApi.setNavigationRoutes(result.navigationRoutes) { value ->
                     mapView.mapboxMap.style?.let { style ->

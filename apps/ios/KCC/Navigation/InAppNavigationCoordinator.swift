@@ -5,7 +5,12 @@ import UIKit
 @MainActor
 protocol InAppGuidanceSession: AnyObject {
     var viewController: UIViewController { get }
+    var alertRoute: [MapPoint] { get }
     func stop()
+}
+
+extension InAppGuidanceSession {
+    var alertRoute: [MapPoint] { [] }
 }
 
 @MainActor

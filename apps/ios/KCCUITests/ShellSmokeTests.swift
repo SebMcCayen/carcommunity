@@ -11,6 +11,39 @@ final class ShellSmokeTests: XCTestCase {
     }
 
     #if DEBUG
+    private func launchRoadAlert(night: Bool) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-KCCUITestRoadAlert", "-map.layers.trafficAlerts", "YES",
+                               "-KCCUITestTextSize", "Large", "-AppleLanguages", "(sv)", "-AppleLocale", "sv_SE"]
+        app.launchArguments += ["-KCCUITestTheme", night ? "Dark" : "Light",
+                                "-map.layers.mode", night ? "Night" : "Day"]
+        app.launch()
+        XCTAssertTrue(app.buttons["shell.menu"].waitForExistence(timeout: 15))
+        return app
+    }
+
+    func testNightRoadAlertClosesWithoutOpeningDetails() {
+        let app = launchRoadAlert(night: true)
+        let close = app.buttons["roadAlert.close"]
+        XCTAssertTrue(close.waitForExistence(timeout: 20))
+        attach(app, name: "road-alert-night")
+        close.tap()
+        XCTAssertFalse(close.exists)
+        XCTAssertFalse(app.staticTexts["E6 · Fjärås"].exists)
+    }
+
+    func testRoadAlertShowsExactReportOnMap() {
+        let app = launchRoadAlert(night: false)
+        let show = app.buttons["roadAlert.showPlace"]
+        XCTAssertTrue(show.waitForExistence(timeout: 20))
+        XCTAssertTrue(show.isHittable)
+        attach(app, name: "road-alert-day")
+        show.tap()
+        XCTAssertTrue(app.staticTexts["E6 · Fjärås"].waitForExistence(timeout: 8))
+        XCTAssertFalse(show.exists)
+        attach(app, name: "road-alert-place")
+    }
+
     func testNewMessageKeepsFriendsLoadedAcrossInboxRedrawsAndReopening() {
         let app = XCUIApplication()
         app.launchArguments = ["-KCCUITestNewDialogue", "-AppleLanguages", "(sv)", "-AppleLocale", "sv_SE"]

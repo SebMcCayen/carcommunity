@@ -33355,6 +33355,57 @@
         }
       }
     },
+    "roadAlert.showPlace": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visa plats"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show place"
+          }
+        }
+      }
+    },
+    "roadAlert.speedCamera": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fartkamera"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed camera"
+          }
+        }
+      }
+    },
+    "roadAlert.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Händelsen är inte längre aktuell."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This alert is no longer active."
+          }
+        }
+      }
+    },
     "roadCameras.bothDirections": {
       "extractionState": "manual",
       "localizations": {

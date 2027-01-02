@@ -2155,6 +2155,11 @@
     "resumeConfirm": "Fortsätt",
     "resumeDismiss": "Avvisa"
   },
+  "roadAlert": {
+    "showPlace": "Visa plats",
+    "speedCamera": "Fartkamera",
+    "unavailable": "Händelsen är inte längre aktuell."
+  },
   "policeAlert": {
     "caption": "Polis i närheten!"
   },

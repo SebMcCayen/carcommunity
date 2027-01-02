@@ -46,21 +46,238 @@ final class IncidentMapTests: XCTestCase {
         XCTAssertEqual(markers.map(\.id), ["police:other"])
     }
 
-    func testProximitySkipsOwnExpiredAndPreviouslyAlertedPins() {
-        let now = Date(timeIntervalSince1970: 1_000)
-        let fix = LocationFix.of(latitude: 57.48, longitude: 12.07, timestamp: now)!
-        let fresh = Self.police(id: "fresh", expiresAt: now.addingTimeInterval(60))
-        let mine = Self.police(id: "mine", expiresAt: now.addingTimeInterval(60), mine: true)
-        let expired = Self.police(id: "expired", expiresAt: now.addingTimeInterval(-1))
-        XCTAssertEqual(
-            PoliceProximity.newAlerts(
-                driver: fix, pins: [fresh, mine, expired], alreadyAlerted: [], now: now
-            ).map(\.id),
-            ["fresh"]
-        )
-        XCTAssertTrue(PoliceProximity.newAlerts(
-            driver: fix, pins: [fresh], alreadyAlerted: ["fresh"], now: now
-        ).isEmpty)
+    private var straight: Street {
+        Street(a: MapPoint(longitude: 12.07, latitude: 57.479),
+               b: MapPoint(longitude: 12.07, latitude: 57.491), ref: "E6")
+    }
+
+    func testRoadCorridorDirectionSpeedAndRoute() throws {
+        let now = Date()
+        let fix = Self.drivingFix(now)
+        let free = try XCTUnwrap(RoadCorridor(fix: fix, now: now, route: nil, streets: [straight]))
+        var camera = RoadAlert(id: "camera:speed", type: nil, point: MapPoint(longitude: 12.07, latitude: 57.484),
+                               bearing: 180)
+        XCTAssertEqual(free.match(camera, active: false)?.meters, 445)
+        camera.bearing = 0
+        XCTAssertNil(free.match(camera, active: false))
+        XCTAssertNil(free.match(RoadAlert(id: "past", type: .police,
+            point: MapPoint(longitude: 12.07, latitude: 57.479)), active: false))
+        XCTAssertNotNil(free.match(RoadAlert(id: "danger", type: .hazard,
+            point: MapPoint(longitude: 12.07, latitude: 57.49)), active: false))
+        XCTAssertNil(free.match(RoadAlert(id: "late", type: .police,
+            point: MapPoint(longitude: 12.07, latitude: 57.49)), active: false))
+        let bend = RoadAlert(id: "bend", type: .accident, point: MapPoint(longitude: 12.074, latitude: 57.482))
+        XCTAssertNil(free.match(bend, active: false))
+        let route = [MapPoint(longitude: 12.07, latitude: 57.48),
+                     MapPoint(longitude: 12.07, latitude: 57.482), bend.point]
+        let roads = [Street(a: route[0], b: route[1]), Street(a: route[1], b: route[2]),
+                     Street(a: route[1], b: camera.point)]
+        let guided = try XCTUnwrap(RoadCorridor(fix: fix, now: now, route: route, streets: roads))
+        XCTAssertNotNil(guided.match(bend, active: false))
+        XCTAssertNil(guided.match(camera, active: false))
+        XCTAssertNil(RoadCorridor(fix: fix, now: now.addingTimeInterval(11), route: nil, streets: [straight]))
+        XCTAssertNil(RoadCorridor(fix: Self.fix(timestamp: now), now: now, route: nil, streets: [straight]))
+        XCTAssertEqual(RoadAlert.roadNumber("E 6 norrut"), "E6")
+    }
+
+    func testRoadAlertWarningDistancesAndSoloDurationsByType() throws {
+        let cases: [(IncidentType?, Int, TimeInterval)] = [
+            (.accident, 2250, 20), (.roadClosed, 2250, 20),
+            (.hazard, 1500, 15), (.roadwork, 1875, 15),
+            (.police, 1125, 15), (nil, 1125, 15)
+        ]
+        for (type, meters, duration) in cases {
+            try checkBoundary(type, speed: 25, meters: meters)
+            var queue = RoadAlertQueue(uid: nil)
+            queue.update([RoadAlert(id: "alert", type: type, point: straight.b)], now: Date(), moving: true)
+            XCTAssertEqual(queue.duration, duration)
+        }
+        try checkBoundary(.accident, speed: 110 / 3.6, meters: 2750)
+        try checkBoundary(.accident, speed: 120 / 3.6, meters: 3000)
+        try checkBoundary(.roadClosed, speed: 40, meters: 3000)
+        try checkBoundary(nil, speed: 2, meters: 150)
+    }
+
+    private func checkBoundary(_ type: IncidentType?, speed: Double, meters: Int) throws {
+        func point(_ m: Int) -> MapPoint {
+            MapPoint(longitude: 12.07, latitude: 57.48 + Double(m) / 111195)
+        }
+        let route = [0, 2050, 2200, 2400, 2700, 3200].map(point)
+        let roads = zip(route, route.dropFirst()).map { Street(a: $0.0, b: $0.1) }
+        let now = Date()
+        let driver = Self.drivingFix(now, speed: speed)
+        let inside = RoadAlert(id: "alert", type: type, point: point(meters - 1))
+        let outside = RoadAlert(id: "alert", type: type, point: point(meters + 1))
+        for guidance in [nil, route] {
+            let corridor = try XCTUnwrap(RoadCorridor(fix: driver, now: now, route: guidance, streets: roads))
+            XCTAssertEqual(corridor.match(inside, active: false)?.meters, meters - 1)
+            XCTAssertNil(corridor.match(outside, active: false))
+        }
+        XCTAssertTrue(StreetTile.needed(fix: driver, alerts: [inside]).contains(StreetTile.at(inside.point)))
+        let distant = RoadAlert(id: "alert", type: type, point: point(meters + 50))
+        XCTAssertTrue(StreetTile.needed(fix: driver, alerts: [distant]).isEmpty)
+    }
+
+    func testRoadAlertsRejectParallelRoadBridgeWrongDirectionAndMissingData() throws {
+        let now = Date()
+        let fix = Self.drivingFix(now)
+        let parallel = Street(a: MapPoint(longitude: 12.0702,latitude: 57.479),
+                              b: MapPoint(longitude: 12.0702,latitude: 57.491))
+        let bridge = Street(a: MapPoint(longitude: 12.065,latitude: 57.484),
+                            b: MapPoint(longitude: 12.075,latitude: 57.484), level: "bridge")
+        let roads = [straight, parallel, bridge]
+        let routes: [[MapPoint]?] = [nil, [straight.a,straight.b]]
+        for route in routes {
+            let path = try XCTUnwrap(RoadCorridor(fix: fix, now: now, route: route, streets: roads))
+            func match(_ lng: Double, _ lat: Double, road: String? = nil) -> RoadAlert? {
+                let item = RoadAlert(id: "a", type: .accident,
+                    point: MapPoint(longitude: lng, latitude: lat), road: road)
+                return path.match(item, active: false)
+            }
+            XCTAssertNil(match(12.0702,57.483))
+            XCTAssertNil(match(12.07,57.484))
+            XCTAssertNil(match(12.07,57.483,road: "E20"))
+            XCTAssertNotNil(match(12.07,57.483))
+        }
+        XCTAssertNil(RoadCorridor(fix: fix, now: now, route: nil, streets: []))
+        let wrongWay = Street(a: straight.b,b: straight.a,oneWay: true)
+        XCTAssertNil(RoadCorridor(fix: fix, now: now, route: nil, streets: [wrongWay]))
+    }
+
+    func testRoadAlertsFollowCurveAndOnlyTakeExitWithGuidance() throws {
+        let now = Date()
+        let fix = Self.drivingFix(now)
+        let start = MapPoint(longitude: 12.07, latitude: 57.48)
+        let fork = MapPoint(longitude: 12.07, latitude: 57.482)
+        let end = MapPoint(longitude: 12.074, latitude: 57.484)
+        let exit = MapPoint(longitude: 12.07, latitude: 57.485)
+        let roads = [Street(a: start,b: fork,ref: "E6"), Street(a: fork,b: end,ref: "E6"),
+                     Street(a: fork,b: exit,kind: "motorway_link")]
+        let free = try XCTUnwrap(RoadCorridor(fix: fix, now: now, route: nil, streets: roads))
+        let crash = RoadAlert(id: "a", type: .accident, point: end)
+        let matched = try XCTUnwrap(free.match(crash, active: false))
+        XCTAssertTrue((545...552).contains(matched.meters))
+        XCTAssertEqual(Double(matched.meters) / 20, matched.seconds, accuracy: 0.05)
+        let ramp = RoadAlert(id: "b", type: .hazard, point: exit)
+        XCTAssertNil(free.match(ramp, active: false))
+        let guided = RoadCorridor(fix: fix, now: now, route: [start,fork,fork,exit], streets: roads)
+        XCTAssertNotNil(guided?.match(ramp, active: false))
+        let other = Street(a: fork,b: MapPoint(longitude: 12.066,latitude: 57.484),ref: "E6")
+        let split = RoadCorridor(fix: fix, now: now, route: nil, streets: [roads[0],roads[1],other])
+        XCTAssertNil(split?.match(crash, active: false))
+    }
+
+    func testVectorTileClipsBuffersAndJoinsRoadAcrossBoundary() throws {
+        // MVT road layers containing the two buffered halves of a one-way E6 bridge.
+        let left = try XCTUnwrap(Data(base64Encoded: "Gmd4AgoEcm9hZBIXEggAAAEBAgIDAxgCIgkJ6DmAIAqEBwAaBWNsYXNzGgNyZWYaBm9uZXdheRoJc3RydWN0dXJlIgoKCG1vdG9yd2F5IgQKAkU2IgYKBHRydWUiCAoGYnJpZGdlKIAg"))
+        let right = try XCTUnwrap(Data(base64Encoded: "GmZ4AgoEcm9hZBIWEggAAAEBAgIDAxgCIggJY4AgCrwFABoFY2xhc3MaA3JlZhoGb25ld2F5GglzdHJ1Y3R1cmUiCgoIbW90b3J3YXkiBAoCRTYiBgoEdHJ1ZSIICgZicmlkZ2UogCA="))
+        let west = try XCTUnwrap(StreetTile(x: 8740,y: 5000).decode(left).first)
+        let east = try XCTUnwrap(StreetTile(x: 8741,y: 5000).decode(right).first)
+        XCTAssertEqual(west.b, east.a)
+        XCTAssertTrue(east.oneWay)
+        XCTAssertEqual(east.ref, "E6")
+        XCTAssertEqual(east.level, "bridge")
+        let date = Date()
+        let fix = try XCTUnwrap(LocationFix.of(latitude: west.a.latitude, longitude: west.a.longitude,
+            timestamp: date, accuracyMeters: 5, headingDegrees: 90, speedMetersPerSecond: 20))
+        let path = RoadCorridor(fix: fix, now: date, route: nil, streets: [west,east])
+        XCTAssertNotNil(path?.match(RoadAlert(id: "a", type: .accident, point: east.b), active: false))
+        XCTAssertThrowsError(try StreetTile(x: 0,y: 0).decode(Data([26,99])))
+        XCTAssertTrue(StreetTile.needed(fix: fix, alerts: []).isEmpty)
+    }
+
+    func testRoadAlertDeadlinesAtNinetyKph() {
+        let now = Date()
+        var queue = RoadAlertQueue(uid: nil)
+        let target = straight.b
+        func tick(_ t: Double) {
+            let alerts = [RoadAlert(id: "a", type: .accident, point: target, seconds: 36 - t),
+                          RoadAlert(id: "camera", type: nil, point: target, seconds: 20 - t),
+                          RoadAlert(id: "p", type: .police, point: target, seconds: 8 - t)]
+            queue.update(alerts.filter { $0.seconds > 0 }, now: now.addingTimeInterval(t), moving: true)
+        }
+        tick(0)
+        XCTAssertEqual(queue.current?.id, "p")
+        XCTAssertEqual(queue.pending, 2)
+        XCTAssertEqual(queue.duration, 5)
+        tick(1)
+        XCTAssertEqual(queue.current?.id, "p")
+        tick(5)
+        XCTAssertEqual(queue.current?.id, "camera")
+        XCTAssertEqual(queue.pending, 1)
+        XCTAssertEqual(queue.duration, 8)
+        tick(13)
+        XCTAssertEqual(queue.current?.id, "a")
+        XCTAssertEqual(queue.pending, 0)
+        XCTAssertEqual(queue.duration, 20)
+        tick(32)
+        XCTAssertEqual(queue.current?.id, "a")
+        tick(33)
+        XCTAssertNil(queue.current)
+    }
+
+    func testRoadAlertLateArrivalShortensDisplayAndUpdatesCount() {
+        let now = Date()
+        var queue = RoadAlertQueue(uid: nil)
+        let a = RoadAlert(id: "camera", type: nil, point: straight.b)
+        let b = RoadAlert(id: "pin", type: .police, point: straight.b, seconds: 9)
+        queue.update([a], now: now, moving: true)
+        queue.update([a,b,b], now: now.addingTimeInterval(1), moving: true)
+        XCTAssertEqual(queue.pending, 1)
+        XCTAssertEqual(queue.duration, 5)
+        queue.update([a], now: now.addingTimeInterval(2), moving: true)
+        XCTAssertEqual(queue.pending, 0)
+        queue.update([a,b], now: now.addingTimeInterval(6), moving: true)
+        XCTAssertEqual(queue.current?.id, "pin")
+    }
+
+    private static func drivingFix(_ now: Date, speed: Double = 20) -> LocationFix {
+        LocationFix.of(latitude: 57.48, longitude: 12.07, timestamp: now,
+                       accuracyMeters: 5, headingDegrees: 0, speedMetersPerSecond: speed)!
+    }
+
+    func testPolicePinAndIncidentArrivingOnDifferentPollsWarnOnce() {
+        let now = Date()
+        let point = MapPoint(longitude: 12.07, latitude: 57.484)
+        let pin = RoadAlert(id: "police:pin", type: .police, point: point)
+        var report = RoadAlert(id: "incident", type: .police, point: point)
+        var queue = RoadAlertQueue(uid: nil)
+        queue.update([pin], now: now, moving: true)
+        XCTAssertEqual(queue.current?.id, pin.id)
+        queue.dismiss()
+        report.pairedPinIDs = [pin.id]
+        queue.update([report], now: now.addingTimeInterval(1), moving: true)
+        XCTAssertNil(queue.current)
+        report.pairedPinIDs = []
+        queue.update([report], now: now.addingTimeInterval(2), moving: true)
+        XCTAssertNil(queue.current)
+    }
+
+    func testQueueExpiryPriorityDetourAndRestart() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let now = Date()
+        let point = MapPoint(longitude: 12.07, latitude: 57.484)
+        let a = RoadAlert(id: "a", type: .police, point: point)
+        let b = RoadAlert(id: "b", type: .police, point: point)
+        let crash = RoadAlert(id: "c", type: .accident, point: point)
+        var queue = RoadAlertQueue(uid: "test", defaults: defaults)
+        queue.update([a, b], now: now, moving: true)
+        XCTAssertEqual(queue.current?.id, "a")
+        queue.update([a, b], now: now.addingTimeInterval(7), moving: true)
+        XCTAssertEqual(queue.current?.id, "a")
+        queue.update([a, b], now: now.addingTimeInterval(8), moving: true)
+        XCTAssertEqual(queue.current?.id, "b")
+        queue.update([a, b, crash], now: now.addingTimeInterval(16), moving: true)
+        XCTAssertEqual(queue.current?.id, "c")
+        queue.update([], now: now.addingTimeInterval(17), moving: true)
+        XCTAssertNil(queue.current)
+        queue = RoadAlertQueue(uid: "test", defaults: defaults)
+        queue.update([a, b, crash], now: now.addingTimeInterval(90), moving: true)
+        XCTAssertNil(queue.current)
+        queue.update([a], now: now.addingTimeInterval(1900), moving: true)
+        XCTAssertEqual(queue.current, a)
     }
 
     func testIncidentAgeUsesMemberCreatedAtAndImportedPostedAt() {
@@ -327,87 +544,51 @@ final class IncidentMapTests: XCTestCase {
     }
 
     @MainActor
-    func testPoliceAlertsAreQueuedAndMarkedOnlyWhenDisplayed() async {
-        let now = Date(timeIntervalSince1970: 10_000)
+    func testShowPlaceResolvesLiveReportsAndDoesNotRedirectGuidance() async {
+        let now = Date()
+        let repository = FakeIncidentRepository()
+        repository.nearby = [Self.incident(id: "a", type: .accident, latitude: 57.484),
+                             Self.incident(id: "gone", type: .hazard, latitude: 57.483, reportedCleared: true)]
         let police = FakePoliceRepository()
         police.nearby = [
-            Self.police(id: "first", expiresAt: now.addingTimeInterval(60)),
-            Self.police(id: "second", latitude: 57.4801, expiresAt: now.addingTimeInterval(60))
+            Self.police(id: "expired", latitude: 57.481, expiresAt: now),
+            Self.police(id: "mine", latitude: 57.481, expiresAt: now.addingTimeInterval(60), mine: true),
+            Self.police(id: "pin", latitude: 57.4832, expiresAt: now.addingTimeInterval(60))
         ]
         let provider = StubLocationProvider(authorization: .whileInUse)
-        let coordinator = IncidentMapCoordinator(
-            incidentRepository: FakeIncidentRepository(), policeRepository: police,
-            currentUid: "me", now: { now }, pollInterval: .seconds(60)
-        )
+        let coordinator = IncidentMapCoordinator(incidentRepository: repository, policeRepository: police,
+            currentUid: "me", now: { now })
         let surface = Self.surface()
         coordinator.start(surface: surface, provider: provider)
         defer { coordinator.stop() }
-        provider.emitFix(Self.fix(timestamp: now))
-        await waitUntil { coordinator.latestFix != nil }
-        await coordinator.refresh(surface: surface)
-
-        XCTAssertEqual(coordinator.proximityAlert?.id, "first")
-        coordinator.dismissProximityAlert()
-        XCTAssertEqual(coordinator.proximityAlert?.id, "second")
-        coordinator.dismissProximityAlert()
-        XCTAssertNil(coordinator.proximityAlert)
-    }
-
-    @MainActor
-    func testPoliceAlertAutomaticallyAdvancesAndReconcilesRemovedPin() async {
-        let now = Date(timeIntervalSince1970: 10_000)
-        let police = FakePoliceRepository()
-        police.nearby = [
-            Self.police(id: "first", expiresAt: now.addingTimeInterval(60)),
-            Self.police(id: "second", latitude: 57.4801, expiresAt: now.addingTimeInterval(60))
-        ]
-        let provider = StubLocationProvider(authorization: .whileInUse)
-        let coordinator = IncidentMapCoordinator(
-            incidentRepository: nil, policeRepository: police, currentUid: "me",
-            now: { now }, pollInterval: .seconds(60),
-            proximityDisplayDuration: .milliseconds(30)
-        )
-        let surface = Self.surface()
-        coordinator.start(surface: surface, provider: provider)
-        defer { coordinator.stop() }
-        provider.emitFix(Self.fix(timestamp: now))
-        await waitUntil { coordinator.latestFix != nil }
-        await coordinator.refresh(surface: surface)
-        XCTAssertEqual(coordinator.proximityAlert?.id, "first")
-
-        await waitUntil { coordinator.proximityAlert?.id == "second" }
-        police.nearby = []
-        await coordinator.refresh(surface: surface)
-        XCTAssertNil(coordinator.proximityAlert)
-    }
-
-    @MainActor
-    func testProximityRequiresAuthorizedFreshFixAndClearsOnRevocation() async {
-        let now = Date(timeIntervalSince1970: 10_000)
-        let police = FakePoliceRepository()
-        police.nearby = [Self.police(id: "near", expiresAt: now.addingTimeInterval(60))]
-        let provider = StubLocationProvider(authorization: .whileInUse)
-        let coordinator = IncidentMapCoordinator(
-            incidentRepository: nil, policeRepository: police, currentUid: "me",
-            now: { now }, pollInterval: .seconds(60), maximumFixAge: 30
-        )
-        let surface = Self.surface()
-        coordinator.start(surface: surface, provider: provider)
-        defer { coordinator.stop() }
-
-        provider.emitFix(Self.fix(timestamp: now.addingTimeInterval(-31)))
-        await coordinator.refresh(surface: surface)
-        XCTAssertNil(coordinator.latestFix)
-        XCTAssertNil(coordinator.proximityAlert)
-
-        provider.emitFix(Self.fix(timestamp: now))
-        await waitUntil { coordinator.latestFix != nil }
-        await coordinator.refresh(surface: surface)
-        XCTAssertEqual(coordinator.proximityAlert?.id, "near")
-
+        provider.emitFix(Self.drivingFix(now))
+        await waitUntil { coordinator.latestFix != nil && !coordinator.policeReports.isEmpty }
+        coordinator.evaluateAlerts(cameras: nil, route: nil, streets: [straight])
+        XCTAssertEqual(coordinator.alerts.current?.id, "a")
+        let opened = coordinator.showPlace("a", cameras: nil, previewOnly: false)
+        XCTAssertEqual(opened?.point, MapPoint(longitude: 12.07, latitude: 57.484))
+        XCTAssertEqual(coordinator.selectedIncident?.id, "a")
+        XCTAssertNil(coordinator.alerts.current)
+        coordinator.selectedIncident = nil
+        coordinator.evaluateAlerts(cameras: nil, route: nil, streets: [straight])
+        XCTAssertEqual(coordinator.alerts.current?.id, "police:pin")
+        let preview = coordinator.showPlace("police:pin", cameras: nil, previewOnly: true)
+        XCTAssertEqual(preview?.point, MapPoint(longitude: 12.07, latitude: 57.4832))
+        XCTAssertNil(coordinator.selectedPolice)
+        XCTAssertNil(surface.placeRequest)
+        coordinator.evaluateAlerts(cameras: nil, route: nil, streets: [straight])
+        XCTAssertNil(coordinator.alerts.current)
+        repository.nearby = [Self.incident(id: "new", type: .hazard, latitude: 57.485)]
+        await coordinator.refresh()
+        coordinator.evaluateAlerts(cameras: nil, route: nil, streets: [straight])
+        XCTAssertEqual(coordinator.alerts.current?.id, "new")
+        repository.nearby = []
+        await coordinator.refresh()
+        XCTAssertNil(coordinator.showPlace("new", cameras: nil, previewOnly: false))
+        XCTAssertNil(coordinator.selectedIncident)
         provider.setAuthorization(.denied)
         await waitUntil { coordinator.latestFix == nil }
-        XCTAssertNil(coordinator.proximityAlert)
+        XCTAssertNil(coordinator.alerts.current)
     }
 
     @MainActor
@@ -609,7 +790,7 @@ final class IncidentMapTests: XCTestCase {
     }
 
     @MainActor
-    func testDisabledTrafficLayerStillPollsAndWarnsForNearbyPolice() async {
+    func testDisabledTrafficLayerSuppressesPolice() async {
         let now = Date(timeIntervalSince1970: 10_000)
         let police = FakePoliceRepository()
         police.nearby = [Self.police(id: "near", expiresAt: now.addingTimeInterval(60))]
@@ -627,8 +808,9 @@ final class IncidentMapTests: XCTestCase {
 
         await coordinator.refresh(surface: surface)
 
-        XCTAssertGreaterThan(police.listCalls, 0)
-        XCTAssertEqual(coordinator.proximityAlert?.id, "near")
+        XCTAssertEqual(police.listCalls, 0)
+        coordinator.evaluateAlerts(cameras: nil, route: nil, streets: [straight])
+        XCTAssertNil(coordinator.alerts.current)
         XCTAssertTrue(surface.incidentMarkers.isEmpty)
     }
 

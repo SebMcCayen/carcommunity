@@ -2155,6 +2155,11 @@
     "resumeConfirm": "Continue",
     "resumeDismiss": "Dismiss"
   },
+  "roadAlert": {
+    "showPlace": "Show place",
+    "speedCamera": "Speed camera",
+    "unavailable": "This alert is no longer active."
+  },
   "policeAlert": {
     "caption": "Police nearby!"
   },
