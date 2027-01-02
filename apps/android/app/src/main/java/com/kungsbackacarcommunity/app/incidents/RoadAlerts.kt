@@ -25,6 +25,23 @@ data class RoadAlert(
     val pairedPinIds: List<String> = emptyList(),
     val seconds: Double = Double.POSITIVE_INFINITY,
 ) {
+    companion object {
+        const val MAX_DISTANCE_METERS = 3000.0
+        // Allow for travel between 15-second feed refreshes at motorway speeds.
+        const val MIN_FETCH_RADIUS_METERS = MAX_DISTANCE_METERS + 600.0
+    }
+
+    private val leadSeconds get() = when (type) {
+        IncidentType.ACCIDENT, IncidentType.ROAD_CLOSED -> 90
+        IncidentType.HAZARD -> 60
+        IncidentType.ROADWORK -> 75
+        IncidentType.POLICE, null -> 45
+    }
+
+    // Slowing down should not hide a sign already on screen.
+    fun rangeMeters(speed: Double, active: Boolean) =
+        if (active) MAX_DISTANCE_METERS else (speed * leadSeconds).coerceIn(150.0, MAX_DISTANCE_METERS)
+
     val priority get() = when (type) {
         IncidentType.ACCIDENT, IncidentType.ROAD_CLOSED -> 0
         IncidentType.HAZARD -> 1
@@ -70,8 +87,8 @@ internal data class AlertSources(
         if (speedEnabled) {
             for (camera in cameras) {
                 if (camera.type != RoadCameraType.Speed) continue
-                if (driver != null && (abs(camera.latitude - driver.latitude) >= 0.02 ||
-                        abs(camera.longitude - driver.longitude) >= 0.06)) continue
+                if (driver != null && (abs(camera.latitude - driver.latitude) >= 0.03 ||
+                        abs(camera.longitude - driver.longitude) >= 0.10)) continue
                 add(RoadAlert(ROAD_CAMERA_MARKER_PREFIX + camera.id, null,
                     LatLng(camera.longitude, camera.latitude), camera.direction, roadNumber(camera.name)))
             }
@@ -140,7 +157,7 @@ internal class RoadAlertQueue(private val store: SharedPreferences? = null, uid:
         current = next ?: active
         if (next != null) {
             shownAt = now
-            durationMs = 15_000L
+            durationMs = if (next.priority == 0) 20_000L else 15_000L
             seen.add(digest(next.id))
             seen.addAll(next.pairedPinIds.map(::digest))
         }

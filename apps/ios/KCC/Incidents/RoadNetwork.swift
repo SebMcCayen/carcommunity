@@ -105,8 +105,9 @@ struct RoadCorridor {
     private func edge(_ road: Street) -> Edge? {
         let start = vector(road.a)
         let end = vector(road.b)
-        guard min(start.x,end.x) <= 2100, max(start.x,end.x) >= -2100,
-              min(start.y,end.y) <= 2100, max(start.y,end.y) >= -2100 else { return nil }
+        let bound = RoadAlert.maxDistanceMeters + 100
+        guard min(start.x,end.x) <= bound, max(start.x,end.x) >= -bound,
+              min(start.y,end.y) <= bound, max(start.y,end.y) >= -bound else { return nil }
         let result = Edge(road: road, origin: start, axis: end - start)
         return result.length > 0.1 ? result : nil
     }
@@ -153,7 +154,7 @@ struct RoadCorridor {
                 guard let leg = candidate else { break }
                 result.append(Step(edge: leg, offset: offset))
                 offset += leg.length
-                if offset > 2040 { break }
+                if offset > RoadAlert.maxDistanceMeters + 40 { break }
             }
             return result
         }
@@ -165,7 +166,7 @@ struct RoadCorridor {
         var visited = Set<MapPoint>()
         var current = driver.edge
         var offset = -driver.along
-        while visited.insert(current.road.a).inserted && offset < 2040 && result.count < 1500 {
+        while visited.insert(current.road.a).inserted && offset < RoadAlert.maxDistanceMeters + 40 && result.count < 1500 {
             result.append(Step(edge: current, offset: offset))
             offset += current.length
             var ends = Set<MapPoint>()
@@ -189,7 +190,7 @@ struct RoadCorridor {
 
     func match(_ item: RoadAlert, active: Bool) -> RoadAlert? {
         let p = vector(item.point)
-        let range = active ? 2000 : min(2000, max(150, speed * 45))
+        let range = item.rangeMeters(speed: speed, active: active)
         guard p.length <= range + 15 else { return nil }
         let near: [Snap] = roads.compactMap { edge in
             let start = edge.origin

@@ -22,10 +22,50 @@ class RoadAlertsTest {
         assertNull(road.match(crash.copy(point = LatLng(12.071, 57.484))))
         assertNull(road.match(camera.copy(bearing = 0.0)))
         assertNotNull(road.match(camera))
-        assertNull(RoadCorridor(fix.copy(speed = 8.0), null, listOf(straight)).match(crash))
+        val slow = RoadCorridor(fix.copy(speed = 8.0), null, listOf(straight))
+        assertNotNull(slow.match(crash))
+        assertNull(slow.match(camera))
         assertFalse(fix.valid(now + 11_000))
         assertFalse(fix.copy(speed = 0.0).valid(now))
         assertFalse(fix.copy(accuracy = 100.0).valid(now))
+    }
+
+    @Test fun warningDistancesAndSoloDurationsByType() {
+        val cases = listOf(
+            Triple(IncidentType.ACCIDENT, 2250, 20_000L),
+            Triple(IncidentType.ROAD_CLOSED, 2250, 20_000L),
+            Triple(IncidentType.HAZARD, 1500, 15_000L),
+            Triple(IncidentType.ROADWORK, 1875, 15_000L),
+            Triple(IncidentType.POLICE, 1125, 15_000L),
+            Triple(null, 1125, 15_000L),
+        )
+        for ((type, meters, duration) in cases) {
+            checkBoundary(type, 25.0, meters)
+            val queue = RoadAlertQueue()
+            queue.update(listOf(crash.copy(type = type)), now)
+            assertEquals(duration, queue.durationMs)
+        }
+        checkBoundary(IncidentType.ACCIDENT, 110 / 3.6, 2750)
+        checkBoundary(IncidentType.ACCIDENT, 120 / 3.6, 3000)
+        checkBoundary(IncidentType.ROAD_CLOSED, 40.0, 3000)
+        checkBoundary(null, 2.0, 150)
+    }
+
+    private fun checkBoundary(type: IncidentType?, speed: Double, meters: Int) {
+        fun point(m: Int) = LatLng(12.07, 57.48 + m / 111195.0)
+        val route = listOf(0, 2050, 2200, 2400, 2700, 3200).map(::point)
+        val roads = route.zipWithNext { a, b -> Street(a, b) }
+        val driver = fix.copy(speed = speed)
+        val inside = RoadAlert("alert", type, point(meters - 1))
+        val outside = inside.copy(point = point(meters + 1))
+        for (guidance in listOf(null, route)) {
+            val corridor = RoadCorridor(driver, guidance, roads)
+            assertEquals(meters - 1, corridor.match(inside)?.meters)
+            assertNull(corridor.match(outside))
+        }
+        assertTrue(StreetTile.at(inside.point) in StreetTile.needed(driver, listOf(inside)))
+        val distant = inside.copy(point = point(meters + 50))
+        assertTrue(StreetTile.needed(driver, listOf(distant)).isEmpty())
     }
 
     @Test fun guidedRouteFollowsBendAndRejectsOtherRoad() {
@@ -106,8 +146,10 @@ class RoadAlertsTest {
         tick(13)
         assertEquals(crash.id, queue.current?.id)
         assertEquals(0, queue.pending)
-        assertEquals(15000L, queue.durationMs)
-        tick(28)
+        assertEquals(20_000L, queue.durationMs)
+        tick(32)
+        assertEquals(crash.id, queue.current?.id)
+        tick(33)
         assertNull(queue.current)
     }
 

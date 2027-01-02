@@ -298,6 +298,24 @@ struct RoadAlert: Equatable, Identifiable {
     var pairedPinIDs: [String] = []
     var seconds = Double.infinity
 
+    static let maxDistanceMeters = 3000.0
+    // Allow for travel between 15-second feed refreshes at motorway speeds.
+    static let minFetchRadiusMeters = maxDistanceMeters + 600
+
+    private var leadSeconds: Double {
+        switch type {
+        case .accident, .roadClosed: 90
+        case .hazard: 60
+        case .roadwork: 75
+        case .police, nil: 45
+        }
+    }
+
+    // Slowing down should not hide a sign already on screen.
+    func rangeMeters(speed: Double, active: Bool) -> Double {
+        active ? Self.maxDistanceMeters : min(Self.maxDistanceMeters, max(150, speed * leadSeconds))
+    }
+
     var priority: Int {
         switch type {
         case .accident, .roadClosed: 0
@@ -388,7 +406,7 @@ struct RoadAlertQueue {
         current = next ?? active
         if let next {
             shownAt = now
-            duration = 15
+            duration = next.priority == 0 ? 20 : 15
             seen.insert(Self.digest(next.id))
             seen.formUnion(next.pairedPinIDs.map(Self.digest))
         }

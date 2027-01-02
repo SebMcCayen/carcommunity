@@ -48,8 +48,9 @@ internal class RoadCorridor(private val fix: AlertFix, route: List<LatLng>?, str
     private fun edge(s: Street): Edge? {
         val start = vector(s.a)
         val end = vector(s.b)
-        if (min(start.x, end.x) > 2100 || max(start.x, end.x) < -2100 ||
-            min(start.y, end.y) > 2100 || max(start.y, end.y) < -2100) return null
+        val bound = RoadAlert.MAX_DISTANCE_METERS + 100
+        if (min(start.x, end.x) > bound || max(start.x, end.x) < -bound ||
+            min(start.y, end.y) > bound || max(start.y, end.y) < -bound) return null
         return Edge(s, start, end - start).takeIf { it.length > 0.1 }
     }
     private val roads = streets.mapNotNull(::edge)
@@ -91,7 +92,7 @@ internal class RoadCorridor(private val fix: AlertFix, route: List<LatLng>?, str
                     val leg = legs[n] ?: break
                     add(Step(leg, offset))
                     offset += leg.length
-                    if (offset > 2040) break
+                    if (offset > RoadAlert.MAX_DISTANCE_METERS + 40) break
                 }
             }
         }
@@ -104,7 +105,7 @@ internal class RoadCorridor(private val fix: AlertFix, route: List<LatLng>?, str
         var current = driver.edge
         var offset = -driver.along
         return buildList {
-            while (visited.add(current.road.a) && offset < 2040 && size < 1500) {
+            while (visited.add(current.road.a) && offset < RoadAlert.MAX_DISTANCE_METERS + 40 && size < 1500) {
                 add(Step(current, offset))
                 offset += current.length
                 val options = outgoing[current.road.b].orEmpty().distinctBy { it.road.b }.mapNotNull { next ->
@@ -126,7 +127,7 @@ internal class RoadCorridor(private val fix: AlertFix, route: List<LatLng>?, str
 
     fun match(item: RoadAlert, active: Boolean = false): RoadAlert? {
         val p = vector(item.point)
-        val range = if (active) 2000.0 else (fix.speed * 45).coerceIn(150.0, 2000.0)
+        val range = item.rangeMeters(fix.speed, active)
         if (path.isEmpty() || !p.length.isFinite() || p.length > range + 15) return null
         val near = roads.mapNotNull { edge ->
             val start = edge.origin

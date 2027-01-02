@@ -99,6 +99,14 @@ class RoadAlertHostTest {
         assertEquals("danger", map.incidentTap.value)
     }
 
+    @Test fun loneAccidentExpiresAfterTwentySeconds() {
+        render(false)
+        compose.mainClock.advanceTimeBy(16_000)
+        compose.onNodeWithTag("roadAlert.showPlace").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(4_000)
+        compose.onNodeWithTag("roadAlert.showPlace").assertDoesNotExist()
+    }
+
     @Test fun closeDoesNotSelectOrCenter() {
         render(false)
         compose.onNodeWithTag("roadAlert.close").performClick()

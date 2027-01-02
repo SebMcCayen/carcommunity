@@ -16,10 +16,9 @@ struct StreetTile: Hashable, Sendable {
         let home = at(MapPoint(longitude: fix.longitude, latitude: fix.latitude))
         var tiles: [StreetTile] = []
         let east = 111195 * cos(fix.latitude * .pi / 180)
-        let radius = min(2000, max(150, (fix.speedMetersPerSecond ?? 0) * 45)) + 35
         for alert in alerts {
             let p = alert.point
-            let limit = alert.id == active ? 2035.0 : radius
+            let limit = alert.rangeMeters(speed: fix.speedMetersPerSecond ?? 0, active: alert.id == active) + 35
             guard hypot((p.longitude - fix.longitude) * east, (p.latitude - fix.latitude) * 111195) <= limit else { continue }
             let end = at(p)
             if tiles.isEmpty { tiles.append(home) }

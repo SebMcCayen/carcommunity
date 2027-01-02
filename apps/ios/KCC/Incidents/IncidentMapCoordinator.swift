@@ -177,7 +177,7 @@ final class IncidentMapCoordinator {
         guard trafficAlertsEnabled, let surface else { return }
         let center = movingCenter ?? surface.cameraSnapshot.map { MapPoint(longitude: $0.longitude, latitude: $0.latitude) }
         if let center {
-            await loadAlerts(center, radius: max(3000, IncidentViewport.radius(surface.visibleRadiusMeters())))
+            await loadAlerts(center, radius: max(RoadAlert.minFetchRadiusMeters, IncidentViewport.radius(surface.visibleRadiusMeters())))
         } else {
             await refresh(surface: surface)
         }
@@ -212,7 +212,7 @@ final class IncidentMapCoordinator {
         let incidentCenter = movingCenter ?? cameraCenter ?? driverCenter
         let policeCenter = driverCenter ?? cameraCenter
         guard incidentCenter != nil || policeCenter != nil else { return }
-        let radius = max(3000, IncidentViewport.radius(targetSurface?.visibleRadiusMeters()))
+        let radius = max(RoadAlert.minFetchRadiusMeters, IncidentViewport.radius(targetSurface?.visibleRadiusMeters()))
 
         async let police = fetchPolice(center: policeCenter, radius: radius)
         if let incidentCenter { await loadAlerts(incidentCenter, radius: radius) }
@@ -618,7 +618,7 @@ final class IncidentMapCoordinator {
         var items = trafficAlertsEnabled ? trafficCandidates() : []
         if let cameras, cameras.enabledTypes.contains(.speed) {
             for camera in cameras.cameras where camera.type == .speed &&
-                abs(camera.latitude - fix.latitude) < 0.02 && abs(camera.longitude - fix.longitude) < 0.06 {
+                abs(camera.latitude - fix.latitude) < 0.03 && abs(camera.longitude - fix.longitude) < 0.10 {
                 items.append(Self.cameraAlert(camera))
             }
         }

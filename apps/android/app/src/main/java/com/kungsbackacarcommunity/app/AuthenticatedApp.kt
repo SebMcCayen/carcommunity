@@ -463,6 +463,7 @@ import com.kungsbackacarcommunity.app.police.PoliceController
 import com.kungsbackacarcommunity.app.police.PoliceDetailsSheet
 import com.kungsbackacarcommunity.app.police.PoliceMapMarkers
 import com.kungsbackacarcommunity.app.incidents.AlertSources
+import com.kungsbackacarcommunity.app.incidents.RoadAlert
 import com.kungsbackacarcommunity.app.incidents.RoadAlertHost
 import com.kungsbackacarcommunity.app.incidents.cachedAlertFix
 import com.kungsbackacarcommunity.app.police.PoliceReport
@@ -2353,7 +2354,7 @@ fun AuthenticatedApp(
                     // camera behind it is frozen.
                     radiusProvider = {
                         (navQueryViewport.value?.radiusMeters ?: mapSurface.visibleRadiusMeters() ?: 15_000.0)
-                            .coerceAtLeast(3000.0)
+                            .coerceAtLeast(RoadAlert.MIN_FETCH_RADIUS_METERS)
                     },
                     centerProvider = {
                         cachedAlertFix(appContext)?.point ?: navQueryViewport.value?.let { viewport ->
@@ -2382,7 +2383,7 @@ fun AuthenticatedApp(
                 controller.pollNearby(
                     radiusProvider = {
                         (navQueryViewport.value?.radiusMeters ?: mapSurface.visibleRadiusMeters() ?: 15_000.0)
-                            .coerceAtLeast(3000.0)
+                            .coerceAtLeast(RoadAlert.MIN_FETCH_RADIUS_METERS)
                     },
                     centerProvider = {
                         cachedAlertFix(appContext)?.point ?: navQueryViewport.value?.let { viewport ->

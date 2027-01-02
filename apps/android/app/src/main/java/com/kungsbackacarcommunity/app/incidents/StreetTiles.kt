@@ -22,10 +22,9 @@ internal data class StreetTile(val x: Int, val y: Int) {
             val home = at(fix.point)
             val tiles = linkedSetOf<StreetTile>()
             val east = 111195 * cos(Math.toRadians(fix.point.latitude))
-            val radius = (fix.speed * 45).coerceIn(150.0, 2000.0) + 35
             for (alert in alerts) {
                 val p = alert.point
-                val limit = if (alert.id == active) 2035.0 else radius
+                val limit = alert.rangeMeters(fix.speed, alert.id == active) + 35
                 if (hypot((p.longitude - fix.point.longitude) * east,
                         (p.latitude - fix.point.latitude) * 111195) > limit) continue
                 val end = at(p)

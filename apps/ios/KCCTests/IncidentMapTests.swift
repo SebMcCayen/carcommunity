@@ -62,7 +62,9 @@ final class IncidentMapTests: XCTestCase {
         XCTAssertNil(free.match(camera, active: false))
         XCTAssertNil(free.match(RoadAlert(id: "past", type: .police,
             point: MapPoint(longitude: 12.07, latitude: 57.479)), active: false))
-        XCTAssertNil(free.match(RoadAlert(id: "late", type: .hazard,
+        XCTAssertNotNil(free.match(RoadAlert(id: "danger", type: .hazard,
+            point: MapPoint(longitude: 12.07, latitude: 57.49)), active: false))
+        XCTAssertNil(free.match(RoadAlert(id: "late", type: .police,
             point: MapPoint(longitude: 12.07, latitude: 57.49)), active: false))
         let bend = RoadAlert(id: "bend", type: .accident, point: MapPoint(longitude: 12.074, latitude: 57.482))
         XCTAssertNil(free.match(bend, active: false))
@@ -76,6 +78,44 @@ final class IncidentMapTests: XCTestCase {
         XCTAssertNil(RoadCorridor(fix: fix, now: now.addingTimeInterval(11), route: nil, streets: [straight]))
         XCTAssertNil(RoadCorridor(fix: Self.fix(timestamp: now), now: now, route: nil, streets: [straight]))
         XCTAssertEqual(RoadAlert.roadNumber("E 6 norrut"), "E6")
+    }
+
+    func testRoadAlertWarningDistancesAndSoloDurationsByType() throws {
+        let cases: [(IncidentType?, Int, TimeInterval)] = [
+            (.accident, 2250, 20), (.roadClosed, 2250, 20),
+            (.hazard, 1500, 15), (.roadwork, 1875, 15),
+            (.police, 1125, 15), (nil, 1125, 15)
+        ]
+        for (type, meters, duration) in cases {
+            try checkBoundary(type, speed: 25, meters: meters)
+            var queue = RoadAlertQueue(uid: nil)
+            queue.update([RoadAlert(id: "alert", type: type, point: straight.b)], now: Date(), moving: true)
+            XCTAssertEqual(queue.duration, duration)
+        }
+        try checkBoundary(.accident, speed: 110 / 3.6, meters: 2750)
+        try checkBoundary(.accident, speed: 120 / 3.6, meters: 3000)
+        try checkBoundary(.roadClosed, speed: 40, meters: 3000)
+        try checkBoundary(nil, speed: 2, meters: 150)
+    }
+
+    private func checkBoundary(_ type: IncidentType?, speed: Double, meters: Int) throws {
+        func point(_ m: Int) -> MapPoint {
+            MapPoint(longitude: 12.07, latitude: 57.48 + Double(m) / 111195)
+        }
+        let route = [0, 2050, 2200, 2400, 2700, 3200].map(point)
+        let roads = zip(route, route.dropFirst()).map { Street(a: $0.0, b: $0.1) }
+        let now = Date()
+        let driver = Self.drivingFix(now, speed: speed)
+        let inside = RoadAlert(id: "alert", type: type, point: point(meters - 1))
+        let outside = RoadAlert(id: "alert", type: type, point: point(meters + 1))
+        for guidance in [nil, route] {
+            let corridor = try XCTUnwrap(RoadCorridor(fix: driver, now: now, route: guidance, streets: roads))
+            XCTAssertEqual(corridor.match(inside, active: false)?.meters, meters - 1)
+            XCTAssertNil(corridor.match(outside, active: false))
+        }
+        XCTAssertTrue(StreetTile.needed(fix: driver, alerts: [inside]).contains(StreetTile.at(inside.point)))
+        let distant = RoadAlert(id: "alert", type: type, point: point(meters + 50))
+        XCTAssertTrue(StreetTile.needed(fix: driver, alerts: [distant]).isEmpty)
     }
 
     func testRoadAlertsRejectParallelRoadBridgeWrongDirectionAndMissingData() throws {
@@ -169,8 +209,10 @@ final class IncidentMapTests: XCTestCase {
         tick(13)
         XCTAssertEqual(queue.current?.id, "a")
         XCTAssertEqual(queue.pending, 0)
-        XCTAssertEqual(queue.duration, 15)
-        tick(28)
+        XCTAssertEqual(queue.duration, 20)
+        tick(32)
+        XCTAssertEqual(queue.current?.id, "a")
+        tick(33)
         XCTAssertNil(queue.current)
     }
 
@@ -189,9 +231,9 @@ final class IncidentMapTests: XCTestCase {
         XCTAssertEqual(queue.current?.id, "pin")
     }
 
-    private static func drivingFix(_ now: Date) -> LocationFix {
+    private static func drivingFix(_ now: Date, speed: Double = 20) -> LocationFix {
         LocationFix.of(latitude: 57.48, longitude: 12.07, timestamp: now,
-                       accuracyMeters: 5, headingDegrees: 0, speedMetersPerSecond: 20)!
+                       accuracyMeters: 5, headingDegrees: 0, speedMetersPerSecond: speed)!
     }
 
     func testPolicePinAndIncidentArrivingOnDifferentPollsWarnOnce() {
